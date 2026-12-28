@@ -1,0 +1,255 @@
+import { unlockAudioAndSpeech } from './speech.js'
+
+/**
+ * 跨端硬件权限与摄像头管理工具（iOS Safari / Android Chrome / 华为鸿蒙浏览器）
+ * 严格遵循 iOS Safari 规范：必须在用户点击事件同步阶段触发权限与音频解锁。
+ */
+
+function isIOSDevice() {
+  if (typeof navigator === 'undefined') return false
+  return (
+    /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  )
+}
+
+/**
+ * 安卓/鸿蒙尝试进入全屏并原生锁死竖屏；iOS Safari 静默忽略并由横屏遮罩兜底
+ */
+function tryFullscreenAndLockPortrait() {
+  try {
+    if (typeof document !== 'undefined' && !isIOSDevice()) {
+      const rootEl = document.documentElement
+      const requestFs =
+        rootEl.requestFullscreen ||
+        rootEl.webkitRequestFullscreen
+      if (typeof requestFs === 'function' && !document.fullscreenElement) {
+        Promise.resolve(requestFs.call(rootEl))
+          .then(() => {
+            window.screen?.orientation?.lock?.('portrait')?.catch?.(() => {})
+          })
+          .catch(() => {
+            window.screen?.orientation?.lock?.('portrait')?.catch?.(() => {})
+          })
+        return
+      }
+    }
+
+    if (
+      typeof window !== 'undefined' &&
+      window.screen?.orientation &&
+      typeof window.screen.orientation.lock === 'function'
+    ) {
+      window.screen.orientation.lock('portrait').catch(() => {})
+    }
+  } catch {
+    // 非阻塞：不支持全屏或方向锁定的浏览器自动降级
+  }
+}
+
+/**
+ * 申请陀螺仪 / 运动传感器权限（iOS 13+ Safari 需显式 requestPermission；安卓/鸿蒙默认直接可用）
+ * @returns {Promise<'granted' | 'denied' | 'unsupported'>}
+ */
+async function requestGyroscopePermission() {
+  if (typeof window === 'undefined') {
+    return 'unsupported'
+  }
+
+  const hasOrientationPermission =
+    typeof DeviceOrientationEvent !== 'undefined' &&
+    typeof DeviceOrientationEvent.requestPermission === 'function'
+
+  const hasMotionPermission =
+    typeof DeviceMotionEvent !== 'undefined' &&
+    typeof DeviceMotionEvent.requestPermission === 'function'
+
+  if (!hasOrientationPermission && !hasMotionPermission) {
+    return 'DeviceOrientationEvent' in window ? 'granted' : 'unsupported'
+  }
+
+  try {
+    const requests = []
+    if (hasOrientationPermission) {
+      requests.push(DeviceOrientationEvent.requestPermission())
+    }
+    if (hasMotionPermission) {
+      requests.push(DeviceMotionEvent.requestPermission())
+    }
+
+    const results = await Promise.all(requests)
+    return results.every((res) => res === 'granted') ? 'granted' : 'denied'
+  } catch {
+    return 'denied'
+  }
+}
+
+function mapCameraError(err) {
+  if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+    return new Error('摄像头权限被拒绝，请在浏览器设置中允许访问摄像头后重试。')
+  }
+  if (err?.name === 'NotFoundError' || err?.name === 'DevicesNotFoundError') {
+    return new Error('未检测到可用摄像头设备，请检查设备硬件或系统权限。')
+  }
+  if (err?.name === 'NotReadableError' || err?.name === 'TrackStartError') {
+    return new Error('摄像头正被其他应用占用，请关闭其他相机程序后重试。')
+  }
+  return new Error(err?.message || '无法开启摄像头，请检查权限后重试。')
+}
+
+/**
+ * 申请后置摄像头视频流（默认 1280x720，兼容安卓/鸿蒙/桌面端回退）
+ * @returns {Promise<MediaStream>}
+ */
+async function requestRearCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw new Error(
+      '当前浏览器环境无法调用摄像头，请确认通过 HTTPS 地址访问并使用系统浏览器打开。',
+    )
+  }
+
+  const primaryConstraints = {
+    video: {
+      facingMode: 'environment',
+      width: { ideal: 1280 },
+      height: { ideal: 720 },
+    },
+    audio: false,
+  }
+
+  try {
+    return await navigator.mediaDevices.getUserMedia(primaryConstraints)
+  } catch (err) {
+    if (err?.name === 'OverconstrainedError') {
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment' },
+          audio: false,
+        })
+      } catch {
+        return await navigator.mediaDevices.getUserMedia({
+          video: true,
+          audio: false,
+        })
+      }
+    }
+    throw mapCameraError(err)
+  }
+}
+
+function classifyCameraLabel(rawLabel, index) {
+  const label = (rawLabel || '').trim()
+  const lower = label.toLowerCase()
+  const isFront = /front|user|前置|facing front|selfie/.test(lower)
+  const isBack = /back|rear|environment|后置|facing back/.test(lower)
+  const isWide = /ultra|wide|0\.5|广角/.test(lower)
+  const isTele = /tele|zoom|长焦/.test(lower)
+  const isMacro = /macro|微距/.test(lower)
+
+  let shortName = `镜头 ${index + 1}`
+  if (isFront) {
+    shortName = '前置'
+  } else if (isBack) {
+    if (isWide) shortName = '后置广角'
+    else if (isTele) shortName = '后置长焦'
+    else if (isMacro) shortName = '后置微距'
+    else shortName = `后置 ${index + 1}`
+  }
+
+  return {
+    isFront,
+    isBack,
+    shortName,
+    rawLabel: label || `Camera ${index + 1}`,
+  }
+}
+
+/**
+ * 枚举可用视频输入设备（优先排列后置镜头，便于安卓/华为多摄机型切换主摄）
+ */
+export async function listAvailableCameras() {
+  if (!navigator.mediaDevices?.enumerateDevices) return []
+
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices()
+    const videoInputs = devices.filter((d) => d.kind === 'videoinput' && d.deviceId)
+
+    const enriched = videoInputs.map((d, idx) => ({
+      deviceId: d.deviceId,
+      ...classifyCameraLabel(d.label, idx),
+    }))
+
+    // 若明确识别出后置多摄，优先保留后置镜头，否则保留全部供切换
+    const rearOnly = enriched.filter((d) => d.isBack && !d.isFront)
+    const list = rearOnly.length >= 2 ? rearOnly : enriched
+
+    return list.map((item, idx) => ({
+      ...item,
+      shortName:
+        item.shortName.startsWith('后置 ') || item.shortName.startsWith('镜头 ')
+          ? `${item.isBack ? '后置' : '镜头'} ${idx + 1}`
+          : item.shortName,
+    }))
+  } catch {
+    return []
+  }
+}
+
+/**
+ * 切换到指定摄像头（先释放旧轨，避免安卓/鸿蒙部分机型报摄像头占用错误）
+ */
+export async function switchCameraByDeviceId(currentStream, deviceId) {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new Error('当前环境不支持切换摄像头')
+  }
+
+  if (currentStream) {
+    currentStream.getTracks().forEach((track) => track.stop())
+  }
+
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      video: {
+        deviceId: { exact: deviceId },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+      },
+      audio: false,
+    })
+  } catch (err) {
+    if (err?.name === 'OverconstrainedError') {
+      return await navigator.mediaDevices.getUserMedia({
+        video: { deviceId: { exact: deviceId } },
+        audio: false,
+      })
+    }
+    throw mapCameraError(err)
+  }
+}
+
+/**
+ * 在用户点击启动按钮时一次性请求并解锁：陀螺仪、语音/音频引擎、竖屏全屏与后置摄像头
+ */
+export async function requestStage1Permissions() {
+  // 1. 必须在用户点击手势的同步阶段立即触发 iOS 陀螺仪权限、语音/音频解锁与全屏竖屏锁定
+  unlockAudioAndSpeech()
+  tryFullscreenAndLockPortrait()
+  const gyroPromise = requestGyroscopePermission()
+
+  const gyroPermission = await gyroPromise
+
+  // 2. 申请后置摄像头权限
+  const stream = await requestRearCamera()
+  const cameras = await listAvailableCameras()
+  const activeDeviceId =
+    stream.getVideoTracks?.()?.[0]?.getSettings?.()?.deviceId ||
+    cameras[0]?.deviceId ||
+    ''
+
+  return {
+    stream,
+    gyroPermission,
+    cameras,
+    activeDeviceId,
+  }
+}

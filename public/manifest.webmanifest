@@ -1,0 +1,9 @@
+{
+  "name": "AI 实时人像摄影指导助手",
+  "short_name": "AI 摄影导演",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#000000",
+  "theme_color": "#000000"
+}

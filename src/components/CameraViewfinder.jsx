@@ -1,0 +1,983 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  DIRECTOR_STATES,
+  useDirectorStateMachine,
+} from '../hooks/useDirectorStateMachine.js'
+import { useCameraZoom } from '../hooks/useCameraZoom.js'
+import {
+  captureCompressedFrame,
+  getZoomedSourceRect,
+} from '../utils/frameCapture.js'
+import {
+  analyzePortraitFrame,
+  hasUsableApiAuth,
+  loadApiConfig,
+  saveApiConfig,
+} from '../utils/glmClient.js'
+import { speakDirectorScript, stopDirectorSpeech } from '../utils/speech.js'
+import {
+  captureSnapshotDataUrl,
+  generateComparisonCollage,
+} from '../utils/comparisonCollage.js'
+import ArTargetBox from './ArTargetBox.jsx'
+import ComparisonModal from './ComparisonModal.jsx'
+import SettingsModal from './SettingsModal.jsx'
+
+function formatTimestampPart() {
+  const now = new Date()
+  const pad = (n) => String(n).padStart(2, '0')
+  const datePart = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`
+  const timePart = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+  return `${datePart}-${timePart}`
+}
+
+function triggerDownload(url, filename, shouldRevoke = false) {
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.rel = 'noopener'
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+
+  if (shouldRevoke) {
+    // 延后释放 Object URL，确保 iOS Safari 有足够时间完成下载接管
+    window.setTimeout(() => {
+      URL.revokeObjectURL(url)
+    }, 15000)
+  }
+}
+
+export default function CameraViewfinder({
+  stream,
+  gyroPermission,
+  cameras = [],
+  activeDeviceId = '',
+  isSwitchingCamera = false,
+  onSwitchCamera,
+}) {
+  const viewfinderRef = useRef(null)
+  const videoRef = useRef(null)
+  const canvasRef = useRef(null)
+  const flashTimerRef = useRef(null)
+  const toastTimerRef = useRef(null)
+  const analyzingLockRef = useRef(false)
+  const beforeShotRef = useRef(null)
+  const digitalZoomRef = useRef(1)
+  const ttsFallbackNotifiedRef = useRef(false)
+
+  const [isVideoReady, setIsVideoReady] = useState(false)
+  const [isFlashing, setIsFlashing] = useState(false)
+  const [toastMessage, setToastMessage] = useState('')
+
+  // Stage 2：大模型配置、语音播报、分析状态与结果
+  const [apiConfig, setApiConfig] = useState(() => loadApiConfig())
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false)
+  const [voiceEnabled, setVoiceEnabled] = useState(true)
+  const [autoMode, setAutoMode] = useState(true)
+  const [isAnalyzing, setIsAnalyzing] = useState(false)
+  const [isSpeaking, setIsSpeaking] = useState(false)
+  const [analysisResult, setAnalysisResult] = useState(null)
+  const [analysisError, setAnalysisError] = useState(null)
+  const [lastFrameKB, setLastFrameKB] = useState(null)
+
+  // Stage 3：拍前/拍后对比记录
+  const [beforeShot, setBeforeShot] = useState(null)
+  const [comparisonRecords, setComparisonRecords] = useState([])
+  const [isComparisonOpen, setIsComparisonOpen] = useState(false)
+
+  beforeShotRef.current = beforeShot
+
+  // 相机缩放（支持硬件变焦优先 + 数字变焦无缝兜底 + 双指捏合 + 快捷焦段）
+  const {
+    zoom,
+    digitalZoom,
+    minZoom,
+    maxZoom,
+    presets: zoomPresets,
+    isPinching,
+    setZoom,
+    stepZoom,
+  } = useCameraZoom({
+    stream,
+    containerRef: viewfinderRef,
+    disabled: isSettingsOpen || isComparisonOpen,
+  })
+
+  digitalZoomRef.current = digitalZoom
+
+  const showToast = useCallback((message) => {
+    setToastMessage(message)
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage('')
+    }, 2000)
+  }, [])
+
+  // 摄像头流挂载
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video || !stream) return
+
+    // 额外显式设置 webkit-playsinline 与 playsInline，防止 iPhone Safari 弹出原生全屏播放器
+    video.playsInline = true
+    video.setAttribute('playsinline', 'true')
+    video.setAttribute('webkit-playsinline', 'true')
+    video.muted = true
+    video.srcObject = stream
+
+    const handleReady = () => {
+      setIsVideoReady(true)
+      video.play().catch(() => {})
+    }
+
+    if (video.readyState >= 1) {
+      handleReady()
+    }
+
+    video.addEventListener('loadedmetadata', handleReady)
+    video.addEventListener('canplay', handleReady)
+    video.play().catch(() => {})
+
+    return () => {
+      video.removeEventListener('loadedmetadata', handleReady)
+      video.removeEventListener('canplay', handleReady)
+      video.srcObject = null
+    }
+  }, [stream])
+
+  // Stage 3：进入拍摄后自动锁定第一帧“调整前”初始画面（等待 650ms 让相机自动曝光稳定）
+  useEffect(() => {
+    if (!isVideoReady || beforeShotRef.current) return
+
+    const timerId = window.setTimeout(() => {
+      if (beforeShotRef.current) return
+      const video = videoRef.current
+      const snapshot = captureSnapshotDataUrl(video, {
+        maxHeight: 1280,
+        quality: 0.9,
+        digitalZoom: digitalZoomRef.current,
+      })
+      if (snapshot) {
+        setBeforeShot({
+          imageUrl: snapshot,
+          score: null,
+          capturedAt: Date.now(),
+        })
+      }
+    }, 650)
+
+    return () => window.clearTimeout(timerId)
+  }, [isVideoReady])
+
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current)
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
+      stopDirectorSpeech()
+    }
+  }, [])
+
+  // 使用 ref 打破 Hook 与诊断函数的相互依赖
+  const runDiagnosisRef = useRef(null)
+
+  const hasApiAuth = hasUsableApiAuth(apiConfig)
+
+  const {
+    machineState,
+    pitchBeta,
+    stabilizeProgress,
+    isDownwardTiltWarning,
+    getTiltInfo,
+    enterAnalyzing,
+    enterCooldownSpeaking,
+    finishSpeechAndStartCooldown,
+    recoverFromError,
+  } = useDirectorStateMachine({
+    enabled: isVideoReady,
+    paused: isSettingsOpen || isComparisonOpen || !hasApiAuth,
+    autoEnabled: autoMode,
+    lastResultStatus: analysisResult?.status || null,
+    onAutoTrigger: () => {
+      runDiagnosisRef.current?.({ isManual: false })
+    },
+  })
+
+  const runDiagnosis = useCallback(
+    async ({ isManual = false } = {}) => {
+      if (analyzingLockRef.current) return
+
+      if (!hasApiAuth) {
+        if (isManual) {
+          setAnalysisError({
+            message: '请先填写智谱免费 API Key',
+            missingKey: true,
+          })
+          setIsSettingsOpen(true)
+        }
+        return
+      }
+
+      const video = videoRef.current
+      if (!video || !isVideoReady) {
+        if (isManual) showToast('相机画面准备中，请稍候')
+        return
+      }
+
+      analyzingLockRef.current = true
+      setIsAnalyzing(true)
+      setAnalysisError(null)
+      stopDirectorSpeech()
+      setIsSpeaking(false)
+      enterAnalyzing()
+
+      // 若进入页尚未拿到基准帧，顺手在首次分析时补录“调整前”初始画面
+      if (!beforeShotRef.current) {
+        const snapshot = captureSnapshotDataUrl(video, {
+          maxHeight: 1280,
+          quality: 0.9,
+          digitalZoom: digitalZoomRef.current,
+        })
+        if (snapshot) {
+          setBeforeShot({
+            imageUrl: snapshot,
+            score: null,
+            capturedAt: Date.now(),
+          })
+        }
+      }
+
+      try {
+        // 1. 离屏 Canvas 压缩抽帧（长边 640px, JPEG 0.65，同步当前变焦画面）
+        const frame = captureCompressedFrame(video, {
+          maxSide: 640,
+          quality: 0.65,
+          digitalZoom: digitalZoomRef.current,
+        })
+        setLastFrameKB(frame.sizeKB)
+
+        // 2. 调用智谱免费 GLM 视觉模型（携带实时陀螺仪倾角信息）
+        const result = await analyzePortraitFrame({
+          imageDataUrl: frame.dataUrl,
+          apiConfig,
+          tiltInfo: getTiltInfo(),
+        })
+
+        setAnalysisResult(result)
+
+        // 将首次分析得分绑定为“调整前”初始评分
+        setBeforeShot((prev) => {
+          if (!prev || prev.score != null) return prev
+          return { ...prev, score: result.score }
+        })
+
+        // 3. 中文语音导演播报 + 国产机型无 TTS 提示音兜底 + 3.5 秒冷却期
+        if (voiceEnabled && result.voice_script) {
+          enterCooldownSpeaking()
+          speakDirectorScript(result.voice_script, {
+            enabled: true,
+            isReady: result.status === 'ready_to_shoot',
+            onStart: () => setIsSpeaking(true),
+            onFallbackCue: () => {
+              if (!ttsFallbackNotifiedRef.current) {
+                ttsFallbackNotifiedRef.current = true
+                showToast('系统缺少中文语音包，已改用提示音+字幕提示')
+              }
+            },
+            onEnd: () => {
+              setIsSpeaking(false)
+              finishSpeechAndStartCooldown(result.status)
+            },
+          })
+        } else {
+          finishSpeechAndStartCooldown(result.status)
+        }
+      } catch (err) {
+        setAnalysisError({
+          message: err?.message || 'AI 诊断失败，请重试',
+          missingKey: err?.code === 'MISSING_API_KEY',
+        })
+        recoverFromError()
+      } finally {
+        analyzingLockRef.current = false
+        setIsAnalyzing(false)
+      }
+    },
+    [
+      apiConfig,
+      hasApiAuth,
+      isVideoReady,
+      voiceEnabled,
+      showToast,
+      enterAnalyzing,
+      getTiltInfo,
+      enterCooldownSpeaking,
+      finishSpeechAndStartCooldown,
+      recoverFromError,
+    ],
+  )
+
+  runDiagnosisRef.current = runDiagnosis
+
+  const handleToggleVoice = () => {
+    setVoiceEnabled((prev) => {
+      const next = !prev
+      if (!next) {
+        stopDirectorSpeech()
+        setIsSpeaking(false)
+        showToast('语音导演已静音')
+      } else {
+        showToast('语音导演已开启')
+      }
+      return next
+    })
+  }
+
+  const handleToggleAutoMode = () => {
+    setAutoMode((prev) => {
+      const next = !prev
+      showToast(next ? '已开启静止 1 秒自动诊断' : '已切换为仅手动诊断')
+      return next
+    })
+  }
+
+  const handleSaveSettings = (nextConfig) => {
+    const saved = saveApiConfig(nextConfig)
+    setApiConfig(saved)
+    setAnalysisError(null)
+    showToast(`已切换模型：${saved.model}`)
+  }
+
+  const handleReplayVoice = () => {
+    if (!analysisResult?.voice_script) return
+    if (!voiceEnabled) {
+      showToast('当前处于静音状态')
+      return
+    }
+    enterCooldownSpeaking()
+    speakDirectorScript(analysisResult.voice_script, {
+      enabled: true,
+      isReady: analysisResult.status === 'ready_to_shoot',
+      onStart: () => setIsSpeaking(true),
+      onFallbackCue: () => {
+        showToast('当前浏览器无中文语音包，已播放提示音')
+      },
+      onEnd: () => {
+        setIsSpeaking(false)
+        finishSpeechAndStartCooldown(analysisResult.status)
+      },
+    })
+  }
+
+  const handleCameraSwitchClick = async () => {
+    if (!onSwitchCamera || isSwitchingCamera) return
+    try {
+      const nextCamera = await onSwitchCamera()
+      if (nextCamera) {
+        showToast(`已切换：${nextCamera.shortName}`)
+      }
+    } catch (err) {
+      showToast(err?.message || '切换镜头失败')
+    }
+  }
+
+  const handleResetBaseline = () => {
+    const video = videoRef.current
+    const snapshot = captureSnapshotDataUrl(video, {
+      maxHeight: 1280,
+      quality: 0.9,
+      digitalZoom: digitalZoomRef.current,
+    })
+    if (snapshot) {
+      setBeforeShot({
+        imageUrl: snapshot,
+        score: null,
+        capturedAt: Date.now(),
+      })
+      setIsComparisonOpen(false)
+      showToast('已重新锁定「调整前」基准画面')
+    } else {
+      showToast('相机未就绪，暂时无法重设')
+    }
+  }
+
+  const handleDownloadCollage = (record) => {
+    if (!record?.collageUrl) return
+    triggerDownload(
+      record.collageUrl,
+      `ai-photo-compare-${formatTimestampPart()}.jpg`,
+      false,
+    )
+    showToast('对比图已开始下载')
+  }
+
+  const handleCapturePhoto = () => {
+    const video = videoRef.current
+    const canvas = canvasRef.current
+
+    if (!video || !canvas || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+      showToast('相机画面准备中，请稍候')
+      return
+    }
+
+    // 快门闪白反馈
+    setIsFlashing(true)
+    if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current)
+    flashTimerRef.current = window.setTimeout(() => {
+      setIsFlashing(false)
+    }, 160)
+
+    canvas.width = video.videoWidth
+    canvas.height = video.videoHeight
+
+    const ctx = canvas.getContext('2d')
+    if (!ctx) {
+      showToast('无法初始化画布，保存失败')
+      return
+    }
+
+    const { sx, sy, sw, sh } = getZoomedSourceRect(
+      video.videoWidth,
+      video.videoHeight,
+      digitalZoomRef.current,
+    )
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height)
+    const filename = `ai-photo-${formatTimestampPart()}.jpg`
+
+    // 1. 保存高清成片照片
+    if (typeof canvas.toBlob === 'function') {
+      canvas.toBlob(
+        (blob) => {
+          if (blob) {
+            const objectUrl = URL.createObjectURL(blob)
+            triggerDownload(objectUrl, filename, true)
+          } else {
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.95)
+            triggerDownload(dataUrl, filename, false)
+          }
+        },
+        'image/jpeg',
+        0.95,
+      )
+    } else {
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.95)
+      triggerDownload(dataUrl, filename, false)
+    }
+
+    // 2. Stage 3：同步自动生成“调整前 / AI 指导后”左右拼接对比图
+    const afterImageUrl = captureSnapshotDataUrl(video, {
+      maxHeight: 1280,
+      quality: 0.92,
+      digitalZoom: digitalZoomRef.current,
+    })
+    const baseline = beforeShotRef.current
+
+    if (afterImageUrl) {
+      const beforeImageUrl = baseline?.imageUrl || afterImageUrl
+      const beforeScore = baseline?.score ?? null
+      const afterScore = analysisResult?.score ?? null
+
+      generateComparisonCollage({
+        beforeImage: beforeImageUrl,
+        beforeScore,
+        afterImage: afterImageUrl,
+        afterScore,
+      })
+        .then((collageUrl) => {
+          setComparisonRecords((prev) => [
+            {
+              id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              collageUrl,
+              beforeScore,
+              afterScore,
+              createdAt: Date.now(),
+            },
+            ...prev,
+          ])
+          showToast('照片已保存 · 对比图已生成')
+        })
+        .catch(() => {
+          showToast('照片已保存')
+        })
+    } else {
+      showToast('照片已保存')
+    }
+  }
+
+  // 四态防抖状态机 + 诊断结果 -> 顶部胶囊文案与双环快门配色
+  const statusInfo = (() => {
+    if (isAnalyzing || machineState === DIRECTOR_STATES.ANALYZING) {
+      return {
+        label: 'AI 导演观察中',
+        dotClass: 'bg-sky-400 animate-ping',
+        shutterRingClass:
+          'border-sky-400 bg-sky-400/15 animate-pulse shadow-[0_0_24px_rgba(56,189,248,0.65)]',
+      }
+    }
+
+    const resultRingClass =
+      analysisResult?.status === 'ready_to_shoot'
+        ? 'border-emerald-400 bg-emerald-400/15 shadow-[0_0_24px_rgba(52,211,153,0.65)]'
+        : analysisResult?.status === 'needs_adjustment'
+          ? 'border-amber-400 bg-amber-400/15 shadow-[0_0_20px_rgba(251,191,36,0.5)]'
+          : 'border-white/95 bg-white/10 shadow-[0_2px_16px_rgba(0,0,0,0.45)]'
+
+    if (isSpeaking) {
+      return {
+        label: '语音指挥中',
+        dotClass: 'bg-cyan-400 animate-pulse',
+        shutterRingClass: resultRingClass,
+      }
+    }
+
+    if (machineState === DIRECTOR_STATES.COOLDOWN) {
+      return {
+        label: '调整冷却期',
+        dotClass: 'bg-cyan-300/80',
+        shutterRingClass: resultRingClass,
+      }
+    }
+
+    if (!hasApiAuth) {
+      return {
+        label: '未配置 API Key',
+        dotClass: 'bg-amber-400',
+        shutterRingClass: resultRingClass,
+      }
+    }
+
+    if (!autoMode) {
+      return {
+        label:
+          analysisResult?.status === 'ready_to_shoot'
+            ? '构图极佳 · 建议抓拍'
+            : '手动模式 · 点击诊断',
+        dotClass:
+          analysisResult?.status === 'ready_to_shoot'
+            ? 'bg-emerald-400'
+            : 'bg-white/75',
+        shutterRingClass: resultRingClass,
+      }
+    }
+
+    if (machineState === DIRECTOR_STATES.STABILIZING) {
+      return {
+        label: '画面稳定中...',
+        dotClass: 'bg-sky-300 animate-pulse',
+        shutterRingClass: resultRingClass,
+      }
+    }
+
+    if (analysisResult?.status === 'ready_to_shoot') {
+      return {
+        label: '构图极佳 · 建议抓拍',
+        dotClass: 'bg-emerald-400',
+        shutterRingClass: resultRingClass,
+      }
+    }
+
+    return {
+      label: '移动构图中',
+      dotClass: 'bg-white/70',
+      shutterRingClass: resultRingClass,
+    }
+  })()
+
+  const scoreBadgeClass = (() => {
+    if (analysisResult == null) return 'text-white/75'
+    if (analysisResult.score >= 80) return 'text-emerald-300'
+    if (analysisResult.score >= 60) return 'text-amber-300'
+    return 'text-rose-300'
+  })()
+
+  const latestThumbUrl =
+    comparisonRecords[0]?.collageUrl || beforeShot?.imageUrl || null
+
+  return (
+    <div
+      ref={viewfinderRef}
+      className="fixed inset-0 h-[100dvh] w-screen overflow-hidden bg-black select-none touch-none"
+    >
+      {/* 底层：全屏后置摄像头实时取景（支持数字变焦平滑缩放） */}
+      <video
+        ref={videoRef}
+        autoPlay
+        playsInline
+        muted
+        className={`h-full w-full origin-center object-cover will-change-transform ${
+          isPinching ? '' : 'transition-transform duration-150'
+        }`}
+        style={{
+          transform: digitalZoom > 1 ? `scale(${digitalZoom})` : undefined,
+        }}
+      />
+
+      {/* 隐藏离屏 Canvas，用于截取高清原图 */}
+      <canvas ref={canvasRef} className="hidden" />
+
+      {/* AR 视觉引导层 1：目标对齐虚线框（Stage 3） */}
+      <ArTargetBox
+        targetBox={analysisResult?.target_box}
+        status={analysisResult?.status}
+      />
+
+      {/* 顶部 HUD 栏 + 端侧俯拍预警 + 悬浮指令胶囊 */}
+      <header
+        className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-col items-center gap-2 px-4"
+        style={{ paddingTop: 'max(12px, env(safe-area-inset-top))' }}
+      >
+        {/* 顶部三栏：左（语音开关 + 自动/手动） / 中（四态状态胶囊） / 右（审美评分 + 设置） */}
+        <div className="flex w-full items-center justify-between gap-2">
+          <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleToggleVoice}
+              aria-label={voiceEnabled ? '关闭语音播报' : '开启语音播报'}
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md active:scale-90"
+            >
+              {voiceEnabled ? (
+                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                </svg>
+              ) : (
+                <svg className="h-4 w-4 text-zinc-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                  <line x1="23" y1="9" x2="17" y2="15" />
+                  <line x1="17" y1="9" x2="23" y2="15" />
+                </svg>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleAutoMode}
+              aria-label={autoMode ? '切换为手动诊断' : '开启自动防抖诊断'}
+              className={`flex h-9 items-center rounded-full border px-2.5 text-[11px] font-medium backdrop-blur-md active:scale-90 ${
+                autoMode
+                  ? 'border-sky-400/40 bg-sky-500/20 text-sky-200'
+                  : 'border-white/15 bg-black/45 text-zinc-300'
+              }`}
+            >
+              {autoMode ? '自动' : '手动'}
+            </button>
+          </div>
+
+          {/* 中间：状态指示胶囊（稳定读秒时底部附带细进度条） */}
+          <div className="relative flex min-w-0 items-center gap-2 overflow-hidden rounded-full border border-white/15 bg-black/45 px-3.5 py-1.5 backdrop-blur-md">
+            <span className={`h-2 w-2 shrink-0 rounded-full ${statusInfo.dotClass}`} />
+            <span className="truncate text-xs font-medium text-white/95">
+              {statusInfo.label}
+            </span>
+            {autoMode &&
+              machineState === DIRECTOR_STATES.STABILIZING &&
+              stabilizeProgress > 0 && (
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-0 left-0 h-[2px] bg-sky-400 transition-[width] duration-100"
+                  style={{ width: `${Math.round(stabilizeProgress * 100)}%` }}
+                />
+              )}
+          </div>
+
+          {/* 右侧：实时审美评分 + 多镜头切换（安卓/鸿蒙多摄兼容） + API 设置按钮 */}
+          <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+            <div className="flex h-9 items-center rounded-full border border-white/15 bg-black/45 px-2.5 backdrop-blur-md">
+              <span className={`text-xs font-semibold tabular-nums ${scoreBadgeClass}`}>
+                {analysisResult != null ? `${analysisResult.score} 分` : '-- 分'}
+              </span>
+            </div>
+
+            {cameras.length >= 2 && (
+              <button
+                type="button"
+                onClick={handleCameraSwitchClick}
+                disabled={isSwitchingCamera}
+                aria-label="切换后置镜头"
+                title={`当前：${cameras.find((c) => c.deviceId === activeDeviceId)?.shortName || '默认镜头'}`}
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md active:scale-90 disabled:opacity-50"
+              >
+                <svg
+                  className={`h-4 w-4 ${isSwitchingCamera ? 'animate-spin' : ''}`}
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                  <path d="M3 3v5h5" />
+                  <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                  <path d="M16 16h5v5" />
+                </svg>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setIsSettingsOpen(true)}
+              aria-label="打开模型设置"
+              className="relative flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md active:scale-90"
+            >
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+              </svg>
+              {!hasApiAuth && (
+                <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-amber-400" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* 端侧俯拍快速预警（零延迟陀螺仪判断） */}
+        {isDownwardTiltWarning && (
+          <div className="flex max-w-[92vw] items-center gap-1.5 rounded-2xl border border-amber-400/50 bg-amber-950/75 px-4 py-2 text-xs font-semibold text-amber-100 shadow-lg backdrop-blur-md">
+            <span>📐 机位太高显腿短，放低至腰部仰拍</span>
+          </div>
+        )}
+
+        {/* 悬浮指令胶囊（每次只显示 1 条 ≤12 字的行动指令，点击可重播语音） */}
+        {analysisResult?.hud_text && !analysisError && (
+          <button
+            type="button"
+            onClick={handleReplayVoice}
+            className="pointer-events-auto flex max-w-[90vw] items-center gap-2 rounded-2xl border border-white/20 bg-black/55 px-4 py-2.5 text-center shadow-lg backdrop-blur-md active:scale-95"
+          >
+            <span
+              className={`h-2 w-2 shrink-0 rounded-full ${
+                analysisResult.status === 'ready_to_shoot'
+                  ? 'bg-emerald-400'
+                  : 'bg-amber-400'
+              }`}
+            />
+            <span className="text-sm font-semibold tracking-wide text-white">
+              {analysisResult.hud_text}
+            </span>
+          </button>
+        )}
+
+        {/* 异常提示胶囊 */}
+        {analysisError && (
+          <div className="pointer-events-auto flex max-w-[92vw] items-center gap-2 rounded-2xl border border-rose-400/35 bg-rose-950/75 px-3.5 py-2 text-xs text-rose-100 backdrop-blur-md">
+            <span>{analysisError.message}</span>
+            {analysisError.missingKey && (
+              <button
+                type="button"
+                onClick={() => setIsSettingsOpen(true)}
+                className="shrink-0 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-zinc-950"
+              >
+                去配置
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* 轻反馈 Toast */}
+        {toastMessage && (
+          <div className="rounded-full border border-white/15 bg-black/60 px-3.5 py-1 text-[11px] font-medium text-white backdrop-blur-md">
+            {toastMessage}
+          </div>
+        )}
+
+        {!toastMessage && !analysisError && gyroPermission === 'denied' && (
+          <div className="rounded-full border border-amber-300/30 bg-black/50 px-3 py-1 text-[11px] text-amber-200 backdrop-blur-md">
+            陀螺仪权限未开启（可正常手动 AI 诊断与拍照）
+          </div>
+        )}
+      </header>
+
+      {/* AR 视觉引导层 2：屏幕底部 12% 处的半透明白色水平虚线（脚底安全线） */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 z-10"
+        style={{ bottom: '12%' }}
+      >
+        <div className="mb-1 flex items-center justify-between px-3">
+          <span className="text-[10px] tracking-wider text-white/50 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+            {pitchBeta != null ? `倾角 ${Math.round(pitchBeta)}°` : ''}
+            {pitchBeta != null && lastFrameKB ? ' · ' : ''}
+            {lastFrameKB ? `${lastFrameKB}KB` : ''}
+          </span>
+          <span className="text-[10px] tracking-wider text-white/60 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+            脚底安全线
+          </span>
+        </div>
+        <svg className="block h-[2px] w-full" preserveAspectRatio="none">
+          <line
+            x1="0"
+            y1="1"
+            x2="100%"
+            y2="1"
+            stroke="rgba(255, 255, 255, 0.65)"
+            strokeWidth="1.5"
+            strokeDasharray="10 8"
+          />
+        </svg>
+      </div>
+
+      {/* 相机变焦控制条（支持双指捏合 + 按钮微调 + 快捷倍率，位于脚底安全线上方居中） */}
+      <div
+        className="pointer-events-none fixed inset-x-0 z-20 flex flex-col items-center gap-1.5"
+        style={{ bottom: 'calc(12% + 22px)' }}
+      >
+        {isPinching && (
+          <div className="rounded-full border border-white/20 bg-black/65 px-3 py-0.5 text-xs font-semibold tabular-nums text-amber-300 backdrop-blur-md">
+            {zoom.toFixed(1)}×
+          </div>
+        )}
+
+        <div
+          onTouchStart={(e) => e.stopPropagation()}
+          className="pointer-events-auto flex items-center gap-1 rounded-full border border-white/15 bg-black/45 p-1 shadow-lg backdrop-blur-md"
+        >
+          <button
+            type="button"
+            onClick={() => stepZoom(-0.5)}
+            disabled={zoom <= minZoom}
+            aria-label="缩小画面"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-sm font-semibold text-white/85 transition active:scale-90 disabled:opacity-35"
+          >
+            −
+          </button>
+
+          {zoomPresets.map((preset) => {
+            const isSelected = Math.abs(zoom - preset) < 0.15
+            return (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => setZoom(preset)}
+                className={`flex h-7 min-w-[34px] items-center justify-center rounded-full px-2 text-[11px] font-semibold tabular-nums transition active:scale-90 ${
+                  isSelected
+                    ? 'bg-white text-zinc-950 shadow-sm'
+                    : 'text-white/85 hover:bg-white/10'
+                }`}
+              >
+                {preset}×
+              </button>
+            )
+          })}
+
+          {/* 若当前捏合在非预设倍率，显示实时倍率小标 */}
+          {zoomPresets.every((preset) => Math.abs(zoom - preset) >= 0.15) && (
+            <span className="flex h-7 items-center rounded-full bg-amber-400/20 px-2 text-[11px] font-semibold tabular-nums text-amber-200">
+              {zoom.toFixed(1)}×
+            </span>
+          )}
+
+          <button
+            type="button"
+            onClick={() => stepZoom(0.5)}
+            disabled={zoom >= maxZoom}
+            aria-label="放大画面"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-sm font-semibold text-white/85 transition active:scale-90 disabled:opacity-35"
+          >
+            +
+          </button>
+        </div>
+      </div>
+
+      {/* 底部操作区：左（对比相册缩略图） / 中（双环状态快门） / 右（手动 AI 诊断） */}
+      <div
+        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-3 items-center px-6"
+        style={{ paddingBottom: 'max(14px, calc(env(safe-area-inset-bottom) + 6px))' }}
+      >
+        {/* 左下角：对比相册缩略图按钮 */}
+        <div className="flex items-center justify-start">
+          <button
+            type="button"
+            onClick={() => setIsComparisonOpen(true)}
+            aria-label="查看拍前拍后对比相册"
+            className="relative flex h-12 w-12 items-center justify-center overflow-hidden rounded-xl border border-white/30 bg-black/55 shadow-lg backdrop-blur-md transition-transform duration-100 active:scale-90"
+          >
+            {latestThumbUrl ? (
+              <img
+                src={latestThumbUrl}
+                alt="对比相册缩略图"
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <svg className="h-5 w-5 text-white/80" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <rect x="3" y="4" width="18" height="16" rx="2" />
+                <line x1="12" y1="4" x2="12" y2="20" />
+              </svg>
+            )}
+
+            <span className="absolute inset-x-0 bottom-0 bg-black/65 py-[1px] text-center text-[9px] font-medium text-white">
+              {comparisonRecords.length > 0 ? `对比 ${comparisonRecords.length}` : '对比'}
+            </span>
+          </button>
+        </div>
+
+        {/* 正下方：双环状态快门按钮 */}
+        <div className="flex items-center justify-center">
+          <button
+            type="button"
+            onClick={handleCapturePhoto}
+            disabled={!isVideoReady}
+            aria-label="拍照并保存"
+            className={`flex h-[68px] w-[68px] items-center justify-center rounded-full border-[3.5px] p-[5px] transition-all duration-200 active:scale-90 disabled:opacity-50 ${statusInfo.shutterRingClass}`}
+          >
+            <span className="block h-full w-full rounded-full bg-white" />
+          </button>
+        </div>
+
+        {/* 右下角：手动 AI 诊断按钮（可跳过防抖/冷却等待立即分析） */}
+        <div className="flex items-center justify-end">
+          <button
+            type="button"
+            onClick={() => runDiagnosis({ isManual: true })}
+            disabled={!isVideoReady || isAnalyzing}
+            aria-label="跳过等待立即让 AI 导演诊断当前画面"
+            className="flex h-12 items-center gap-1.5 rounded-full border border-white/25 bg-black/55 px-4 text-xs font-semibold text-white shadow-lg backdrop-blur-md transition-transform duration-100 active:scale-90 disabled:opacity-60"
+          >
+            {isAnalyzing ? (
+              <>
+                <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-sky-300" />
+                <span>观察中</span>
+              </>
+            ) : (
+              <>
+                <svg className="h-4 w-4 text-sky-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+                </svg>
+                <span>AI 诊断</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* 快门闪白遮罩 */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none fixed inset-0 z-30 bg-white transition-opacity duration-150 ${
+          isFlashing ? 'opacity-70' : 'opacity-0'
+        }`}
+      />
+
+      {/* 模型设置弹窗 */}
+      {isSettingsOpen && (
+        <SettingsModal
+          config={apiConfig}
+          onSave={handleSaveSettings}
+          onClose={() => setIsSettingsOpen(false)}
+        />
+      )}
+
+      {/* 拍前 / 拍后对比相册弹窗 */}
+      {isComparisonOpen && (
+        <ComparisonModal
+          records={comparisonRecords}
+          beforeShot={beforeShot}
+          onResetBaseline={handleResetBaseline}
+          onDownloadCollage={handleDownloadCollage}
+          onClose={() => setIsComparisonOpen(false)}
+        />
+      )}
+    </div>
+  )
+}

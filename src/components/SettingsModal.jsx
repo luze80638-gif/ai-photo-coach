@@ -4,6 +4,7 @@ import {
   DEFAULT_MODEL,
   FREE_GLM_MODELS,
 } from '../utils/glmClient.js'
+import { GRID_MODES } from './CompositionOverlay.jsx'
 
 const CAPTION_MODE_STORAGE_KEY = 'ai_photo_coach_caption_mode_v1'
 
@@ -36,11 +37,22 @@ export function saveCaptionMode(mode) {
   return valid
 }
 
-export default function SettingsModal({ config, captionMode, onSave, onClose }) {
+export default function SettingsModal({
+  config,
+  captionMode,
+  gridMode,
+  levelEnabled,
+  onSave,
+  onClose,
+}) {
   const [apiKey, setApiKey] = useState(config.apiKey || '')
   const [model, setModel] = useState(config.model || DEFAULT_MODEL)
   const [apiUrl, setApiUrl] = useState(config.apiUrl || DEFAULT_API_URL)
   const [nextCaptionMode, setNextCaptionMode] = useState(captionMode || 'fallback')
+  const [nextGridMode, setNextGridMode] = useState(gridMode || 'thirds')
+  const [nextLevelEnabled, setNextLevelEnabled] = useState(
+    levelEnabled !== undefined ? Boolean(levelEnabled) : true,
+  )
   const [showKey, setShowKey] = useState(false)
 
   const handleSubmit = (e) => {
@@ -50,6 +62,8 @@ export default function SettingsModal({ config, captionMode, onSave, onClose }) 
       model: model.trim() || DEFAULT_MODEL,
       apiUrl: apiUrl.trim() || DEFAULT_API_URL,
       captionMode: nextCaptionMode,
+      gridMode: nextGridMode,
+      levelEnabled: nextLevelEnabled,
     })
     onClose()
   }
@@ -58,23 +72,25 @@ export default function SettingsModal({ config, captionMode, onSave, onClose }) 
     setModel(DEFAULT_MODEL)
     setApiUrl(DEFAULT_API_URL)
     setNextCaptionMode('fallback')
+    setNextGridMode('thirds')
+    setNextLevelEnabled(true)
   }
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="大模型与界面设置"
+      aria-label="大模型与取景器设置"
       className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 px-5 backdrop-blur-md"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-sm rounded-3xl border border-white/15 bg-zinc-900/95 p-5 text-white shadow-2xl"
+        className="max-h-[86dvh] w-full max-w-sm overflow-y-auto rounded-3xl border border-white/15 bg-zinc-900/95 p-5 text-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between">
           <div>
-            <h2 className="text-base font-semibold text-white">AI 导演与模型设置</h2>
+            <h2 className="text-base font-semibold text-white">AI 导演与相机设置</h2>
             <p className="mt-0.5 text-[11px] text-zinc-400">
               {import.meta.env.PROD
                 ? '公网部署已配置云端 Key 时可留空，填写则优先使用自定义 Key'
@@ -92,6 +108,60 @@ export default function SettingsModal({ config, captionMode, onSave, onClose }) 
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {/* 构图参考线 */}
+          <div>
+            <label className="mb-1.5 flex items-center justify-between text-xs font-medium text-zinc-200">
+              <span>构图参考线</span>
+              <span className="text-[11px] font-normal text-zinc-400">
+                也可在顶部快捷一键切换
+              </span>
+            </label>
+            <div className="grid grid-cols-4 gap-1 rounded-2xl border border-white/10 bg-black/45 p-1">
+              {GRID_MODES.map((item) => {
+                const active = nextGridMode === item.id
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setNextGridMode(item.id)}
+                    className={`rounded-xl px-1.5 py-2 text-[11px] font-medium transition ${
+                      active
+                        ? 'bg-white text-zinc-950 shadow-sm'
+                        : 'text-zinc-300 hover:text-white'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* 动态水平仪开关 */}
+          <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-black/40 px-3.5 py-2.5">
+            <div>
+              <p className="text-xs font-medium text-zinc-200">中央动态水平仪</p>
+              <p className="text-[11px] text-zinc-400">
+                机身端平（≤ 1.5°）时变绿提示，防拍歪地平线
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={nextLevelEnabled}
+              onClick={() => setNextLevelEnabled((prev) => !prev)}
+              className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
+                nextLevelEnabled ? 'bg-emerald-500' : 'bg-zinc-600'
+              }`}
+            >
+              <span
+                className={`block h-5 w-5 translate-y-0.5 rounded-full bg-white shadow transition-transform ${
+                  nextLevelEnabled ? 'translate-x-5.5' : 'translate-x-0.5'
+                }`}
+              />
+            </button>
+          </div>
+
           {/* 屏幕指令字幕偏好 */}
           <div>
             <label className="mb-1.5 flex items-center justify-between text-xs font-medium text-zinc-200">

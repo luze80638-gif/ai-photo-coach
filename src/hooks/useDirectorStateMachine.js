@@ -52,6 +52,7 @@ export function useDirectorStateMachine({
 }) {
   const [machineState, setMachineState] = useState(DIRECTOR_STATES.MOVING)
   const [pitchBeta, setPitchBeta] = useState(null)
+  const [rollAngle, setRollAngle] = useState(null)
   const [hasSensorData, setHasSensorData] = useState(false)
   const [stabilizeProgress, setStabilizeProgress] = useState(0)
 
@@ -63,6 +64,8 @@ export function useDirectorStateMachine({
 
   const lastOrientationRef = useRef(null)
   const lastGravityAccelRef = useRef(null)
+  const smoothedRollRef = useRef(null)
+  const lastRollEmitRef = useRef(0)
   const stillSinceRef = useRef(null)
   const awaitingMovementRef = useRef(false)
   const cooldownTimerRef = useRef(null)
@@ -199,6 +202,36 @@ export function useDirectorStateMachine({
     }
 
     const handleMotion = (event) => {
+      // 1. 基于重力加速度分量计算无万向节死锁的竖屏水平仪横滚角（统一兼容 iOS 与安卓重力轴方向）
+      const accG = event.accelerationIncludingGravity
+      if (accG && accG.x != null && accG.y != null) {
+        const planeMag = Math.hypot(accG.x, accG.y)
+        const nowTs = Date.now()
+
+        if (planeMag < 2.2) {
+          // 手机平放或垂直对地/对天时隐藏竖屏水平仪
+          if (smoothedRollRef.current !== null && nowTs - lastRollEmitRef.current > 80) {
+            smoothedRollRef.current = null
+            lastRollEmitRef.current = nowTs
+            setRollAngle(null)
+          }
+        } else {
+          const gSign = accG.y >= 0 ? 1 : -1
+          const nx = accG.x * gSign
+          const ny = accG.y * gSign
+          const rawRoll = (Math.atan2(nx, ny) * 180) / Math.PI
+          const prevRoll = smoothedRollRef.current
+          const nextRoll =
+            prevRoll == null ? rawRoll : prevRoll * 0.7 + rawRoll * 0.3
+          smoothedRollRef.current = nextRoll
+
+          if (nowTs - lastRollEmitRef.current >= 33) {
+            lastRollEmitRef.current = nowTs
+            setRollAngle(Math.round(nextRoll * 10) / 10)
+          }
+        }
+      }
+
       const acc = event.acceleration
       const hasLinearAcc =
         acc && (acc.x != null || acc.y != null || acc.z != null)
@@ -212,7 +245,6 @@ export function useDirectorStateMachine({
         }
       } else {
         // 兼容部分安卓/鸿蒙机型 acceleration 为 null，改用含重力加速度差分判断抖动
-        const accG = event.accelerationIncludingGravity
         if (accG && (accG.x != null || accG.y != null || accG.z != null)) {
           setHasSensorData(true)
           const currG = { x: accG.x || 0, y: accG.y || 0, z: accG.z || 0 }
@@ -323,6 +355,7 @@ export function useDirectorStateMachine({
   return {
     machineState,
     pitchBeta,
+    rollAngle,
     hasSensorData,
     stabilizeProgress,
     isDownwardTiltWarning,

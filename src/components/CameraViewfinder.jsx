@@ -22,6 +22,13 @@ import {
 } from '../utils/comparisonCollage.js'
 import ArTargetBox from './ArTargetBox.jsx'
 import ComparisonModal from './ComparisonModal.jsx'
+import CompositionOverlay, {
+  GRID_MODES,
+  loadGridMode,
+  loadLevelEnabled,
+  saveGridMode,
+  saveLevelEnabled,
+} from './CompositionOverlay.jsx'
 import ZoomControl from './ZoomControl.jsx'
 import SettingsModal, {
   CAPTION_MODES,
@@ -81,9 +88,11 @@ export default function CameraViewfinder({
   const [toastMessage, setToastMessage] = useState('')
   const [freezeFrameUrl, setFreezeFrameUrl] = useState(null)
 
-  // Stage 2：大模型配置、语音播报、字幕偏好、分析状态与结果
+  // Stage 2：大模型配置、语音播报、字幕偏好、构图辅助线与水平仪偏好
   const [apiConfig, setApiConfig] = useState(() => loadApiConfig())
   const [captionMode, setCaptionMode] = useState(() => loadCaptionMode())
+  const [gridMode, setGridMode] = useState(() => loadGridMode())
+  const [levelEnabled, setLevelEnabled] = useState(() => loadLevelEnabled())
   const [ttsFallbackActive, setTtsFallbackActive] = useState(false)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [voiceEnabled, setVoiceEnabled] = useState(true)
@@ -282,6 +291,7 @@ export default function CameraViewfinder({
   const {
     machineState,
     pitchBeta,
+    rollAngle,
     stabilizeProgress,
     isDownwardTiltWarning,
     getTiltInfo,
@@ -441,15 +451,29 @@ export default function CameraViewfinder({
     })
   }
 
+  const handleCycleGridMode = () => {
+    const idx = GRID_MODES.findIndex((m) => m.id === gridMode)
+    const next = GRID_MODES[(idx + 1) % GRID_MODES.length]
+    const saved = saveGridMode(next.id)
+    setGridMode(saved)
+    showToast(`构图线：${next.label}`)
+  }
+
   const handleSaveSettings = (nextConfig) => {
     const saved = saveApiConfig(nextConfig)
     const savedCaptionMode = saveCaptionMode(nextConfig.captionMode)
+    const savedGridMode = saveGridMode(nextConfig.gridMode)
+    const savedLevel = saveLevelEnabled(nextConfig.levelEnabled)
     setApiConfig(saved)
     setCaptionMode(savedCaptionMode)
+    setGridMode(savedGridMode)
+    setLevelEnabled(savedLevel)
     setAnalysisError(null)
+    const gridLabel =
+      GRID_MODES.find((m) => m.id === savedGridMode)?.label || ''
     const modeLabel =
       CAPTION_MODES.find((m) => m.id === savedCaptionMode)?.label || ''
-    showToast(`配置已保存 · 字幕：${modeLabel}`)
+    showToast(`已保存 · ${gridLabel} · 字幕${modeLabel}`)
   }
 
   const handleReplayVoice = () => {
@@ -819,6 +843,32 @@ export default function CameraViewfinder({
             >
               {autoMode ? '自动' : '手动'}
             </button>
+
+            <button
+              type="button"
+              onClick={handleCycleGridMode}
+              aria-label="切换构图参考线"
+              title={`当前构图线：${GRID_MODES.find((m) => m.id === gridMode)?.label || ''}`}
+              className={`flex h-9 w-9 items-center justify-center rounded-full border backdrop-blur-md active:scale-90 ${
+                gridMode === 'off'
+                  ? 'border-white/15 bg-black/45 text-zinc-400'
+                  : 'border-white/25 bg-black/45 text-white'
+              }`}
+            >
+              <svg
+                className="h-4 w-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+              >
+                <rect x="3" y="3" width="18" height="18" rx="2" />
+                <line x1="9" y1="3" x2="9" y2="21" />
+                <line x1="15" y1="3" x2="15" y2="21" />
+                <line x1="3" y1="9" x2="21" y2="9" />
+                <line x1="3" y1="15" x2="21" y2="15" />
+              </svg>
+            </button>
           </div>
 
           {/* 中间：状态指示胶囊（点击可重播上一句 AI 语音；稳定读秒时底部附带细进度条） */}
@@ -952,34 +1002,14 @@ export default function CameraViewfinder({
         )}
       </header>
 
-      {/* AR 视觉引导层 2：屏幕底部 12% 处的半透明白色水平虚线（脚底安全线） */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 z-10"
-        style={{ bottom: '12%' }}
-      >
-        <div className="mb-1 flex items-center justify-between px-3">
-          <span className="text-[10px] tracking-wider text-white/50 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
-            {pitchBeta != null ? `倾角 ${Math.round(pitchBeta)}°` : ''}
-            {pitchBeta != null && lastFrameKB ? ' · ' : ''}
-            {lastFrameKB ? `${lastFrameKB}KB` : ''}
-          </span>
-          <span className="text-[10px] tracking-wider text-white/60 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
-            脚底安全线
-          </span>
-        </div>
-        <svg className="block h-[2px] w-full" preserveAspectRatio="none">
-          <line
-            x1="0"
-            y1="1"
-            x2="100%"
-            y2="1"
-            stroke="rgba(255, 255, 255, 0.65)"
-            strokeWidth="1.5"
-            strokeDasharray="10 8"
-          />
-        </svg>
-      </div>
+      {/* 构图参考线（九宫格/黄金比例）+ 中央动态水平仪 + 底部 12% 脚底安全线 */}
+      <CompositionOverlay
+        gridMode={gridMode}
+        levelEnabled={levelEnabled}
+        rollAngle={rollAngle}
+        pitchBeta={pitchBeta}
+        lastFrameKB={lastFrameKB}
+      />
 
       {/* iPhone 相机风格变焦刻度盘（快捷圆钮 + 按住左右滑动展开刻度尺 + 自动切镜头） */}
       <ZoomControl
@@ -1074,11 +1104,13 @@ export default function CameraViewfinder({
         }`}
       />
 
-      {/* 模型与字幕设置弹窗 */}
+      {/* 模型与相机设置弹窗 */}
       {isSettingsOpen && (
         <SettingsModal
           config={apiConfig}
           captionMode={captionMode}
+          gridMode={gridMode}
+          levelEnabled={levelEnabled}
           onSave={handleSaveSettings}
           onClose={() => setIsSettingsOpen(false)}
         />

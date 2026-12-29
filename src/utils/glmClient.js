@@ -169,13 +169,14 @@ export function hasUsableApiAuth(apiConfig) {
 }
 
 /**
- * 调用智谱 GLM 视觉模型分析当前取景画面
- * @param {{ imageDataUrl: string, apiConfig: { apiKey: string, apiUrl: string, model: string }, tiltInfo?: string }} params
+ * 调用智谱 GLM 视觉模型分析当前取景画面（端云协同：融合陀螺仪倾角 + 端侧光影/人体关键点量化数据）
+ * @param {{ imageDataUrl: string, apiConfig: { apiKey: string, apiUrl: string, model: string }, tiltInfo?: string, edgeTelemetry?: string }} params
  */
 export async function analyzePortraitFrame({
   imageDataUrl,
   apiConfig,
   tiltInfo = '手机竖屏手持取景',
+  edgeTelemetry = '',
 }) {
   const apiKey = (apiConfig?.apiKey || '').trim()
   const apiUrl = (apiConfig?.apiUrl || DEFAULT_API_URL).trim()
@@ -220,7 +221,9 @@ export async function analyzePortraitFrame({
             content: [
               {
                 type: 'text',
-                text: `当前机位状态：${tiltInfo}。请分析这张人像取景画面，并严格按约定输出纯 JSON。`,
+                text: edgeTelemetry
+                  ? `【端侧实时感知数据】${edgeTelemetry}。请结合画面与以上端侧实测数据，分析当前人像构图与面部光影，严格按约定输出纯 JSON。`
+                  : `当前机位状态：${tiltInfo}。请分析这张人像取景画面，并严格按约定输出纯 JSON。`,
               },
               {
                 type: 'image_url',

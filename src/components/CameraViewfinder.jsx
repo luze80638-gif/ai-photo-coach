@@ -6,6 +6,11 @@ import {
 import { useCameraZoom } from '../hooks/useCameraZoom.js'
 import { useCameraFocus } from '../hooks/useCameraFocus.js'
 import { useCameraExposure } from '../hooks/useCameraExposure.js'
+import {
+  loadEdgeVisionEnabled,
+  saveEdgeVisionEnabled,
+  useEdgeVision,
+} from '../hooks/useEdgeVision.js'
 import { captureCompressedFrame } from '../utils/frameCapture.js'
 import { captureHighResPhoto } from '../utils/photoCapture.js'
 import {
@@ -110,6 +115,9 @@ export default function CameraViewfinder({
   const [captionMode, setCaptionMode] = useState(() => loadCaptionMode())
   const [gridMode, setGridMode] = useState(() => loadGridMode())
   const [levelEnabled, setLevelEnabled] = useState(() => loadLevelEnabled())
+  const [edgeVisionEnabled, setEdgeVisionEnabled] = useState(() =>
+    loadEdgeVisionEnabled(),
+  )
   const [aspectMode, setAspectMode] = useState(() => loadAspectMode())
   const [timerSeconds, setTimerSeconds] = useState(() => loadTimerSeconds())
   const [countdownLeft, setCountdownLeft] = useState(null)
@@ -372,6 +380,20 @@ export default function CameraViewfinder({
 
   const hasApiAuth = hasUsableApiAuth(apiConfig)
 
+  // Stage 2 升级：端侧零延迟视觉预检（像素光影 + 自托管 MediaPipe 33 点人体关键点）
+  const { poseEngineStatus, edgeWarning, buildTelemetryForGLM } = useEdgeVision({
+    enabled: isVideoReady && edgeVisionEnabled,
+    paused:
+      isSettingsOpen ||
+      isComparisonOpen ||
+      countdownLeft !== null ||
+      isSwitchingCamera,
+    videoRef,
+    digitalZoomRef,
+    aspectModeRef,
+    softwareBrightnessRef,
+  })
+
   const {
     machineState,
     pitchBeta,
@@ -454,11 +476,22 @@ export default function CameraViewfinder({
         })
         setLastFrameKB(frame.sizeKB)
 
-        // 2. 调用智谱免费 GLM 视觉模型（携带实时陀螺仪倾角信息）
+        // 2. 调用智谱免费 GLM 视觉模型（端云协同：携带陀螺仪倾角 + 端侧光影与人体关键点量化数据）
+        const tiltInfo = getTiltInfo()
+        const edgeTelemetry = edgeVisionEnabled
+          ? buildTelemetryForGLM({
+              tiltInfo,
+              rollDeg: rollAngleRef.current,
+              zoom,
+              aspectMode: aspectModeRef.current,
+            })
+          : ''
+
         const result = await analyzePortraitFrame({
           imageDataUrl: frame.dataUrl,
           apiConfig,
-          tiltInfo: getTiltInfo(),
+          tiltInfo,
+          edgeTelemetry,
         })
 
         setAnalysisResult(result)
@@ -513,6 +546,10 @@ export default function CameraViewfinder({
       showToast,
       enterAnalyzing,
       getTiltInfo,
+      edgeVisionEnabled,
+      buildTelemetryForGLM,
+      rollAngleRef,
+      zoom,
       enterCooldownSpeaking,
       finishSpeechAndStartCooldown,
       recoverFromError,
@@ -588,10 +625,12 @@ export default function CameraViewfinder({
     const savedCaptionMode = saveCaptionMode(nextConfig.captionMode)
     const savedGridMode = saveGridMode(nextConfig.gridMode)
     const savedLevel = saveLevelEnabled(nextConfig.levelEnabled)
+    const savedEdgeVision = saveEdgeVisionEnabled(nextConfig.edgeVisionEnabled)
     setApiConfig(saved)
     setCaptionMode(savedCaptionMode)
     setGridMode(savedGridMode)
     setLevelEnabled(savedLevel)
+    setEdgeVisionEnabled(savedEdgeVision)
     setAnalysisError(null)
     const gridLabel =
       GRID_MODES.find((m) => m.id === savedGridMode)?.label || ''
@@ -1252,12 +1291,16 @@ export default function CameraViewfinder({
           )}
         </div>
 
-        {/* 端侧俯拍快速预警（零延迟陀螺仪判断） */}
-        {isDownwardTiltWarning && (
+        {/* 端侧零延迟预警（优先机位俯拍预警，其次端侧切脚踝/逆光/头顶贴边预警） */}
+        {isDownwardTiltWarning ? (
           <div className="flex max-w-[92vw] items-center gap-1.5 rounded-2xl border border-amber-400/50 bg-amber-950/75 px-4 py-2 text-xs font-semibold text-amber-100 shadow-lg backdrop-blur-md">
             <span>📐 机位太高显腿短，放低至腰部仰拍</span>
           </div>
-        )}
+        ) : edgeVisionEnabled && edgeWarning?.text ? (
+          <div className="flex max-w-[92vw] items-center gap-1.5 rounded-2xl border border-amber-400/45 bg-amber-950/70 px-4 py-2 text-xs font-semibold text-amber-100 shadow-lg backdrop-blur-md">
+            <span>{edgeWarning.text}</span>
+          </div>
+        ) : null}
 
         {/* 精简悬浮指令字幕（默认开启语音时隐藏，仅在静音/缺少语音包或用户设为始终显示时出现） */}
         {shouldShowCaption && (
@@ -1317,6 +1360,15 @@ export default function CameraViewfinder({
         rollAngleRef={rollAngleRef}
         pitchBeta={pitchBeta}
         lastFrameKB={lastFrameKB}
+        edgeStatusLabel={
+          !edgeVisionEnabled
+            ? ''
+            : poseEngineStatus === 'ready'
+              ? '端侧骨骼'
+              : poseEngineStatus === 'loading'
+                ? '端侧加载中'
+                : '端侧光影'
+        }
       />
 
       {/* 倒计时快门居中大号读秒遮罩 */}
@@ -1445,6 +1497,7 @@ export default function CameraViewfinder({
           captionMode={captionMode}
           gridMode={gridMode}
           levelEnabled={levelEnabled}
+          edgeVisionEnabled={edgeVisionEnabled}
           onSave={handleSaveSettings}
           onClose={() => setIsSettingsOpen(false)}
         />

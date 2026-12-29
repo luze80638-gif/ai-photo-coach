@@ -18,6 +18,8 @@
 
 ## 3. 核心目录结构
 - `functions/api/glm.js`：云端同源代理函数（保护 API Key + 消除移动端 CORS）
+- `public/mediapipe/`：自托管 MediaPipe WASM 运行时与 `pose_landmarker_lite.task`（配合 `public/_headers` 强缓存，国内免 Google CDN）
+- `src/constants/changelog.js`：统一版本号（当前 `v1.5.0`）与启动页更新公告/历史版本记录
 - `src/App.jsx`：顶层权限启动流转、多摄像头流生命周期与切镜头调度
 - `src/components/LaunchScreen.jsx`：启动引导页（点击一次性解锁摄像头/陀螺仪/语音/全屏）
 - `src/components/CameraViewfinder.jsx`：全屏取景器主界面（HUD、快门、对焦框、AR 引导、对比图触发）
@@ -33,6 +35,8 @@
 - `src/hooks/useCameraZoom.js`：硬件变焦优先 + 数字裁剪兜底 + 多后置物理镜头按焦段自动防抖切换
 - `src/hooks/useCameraFocus.js`：连续自动对焦（AF-C）+ 精确扣减 `object-cover` 与 `digitalZoom` 偏移的点击区域对焦
 - `src/hooks/useCameraExposure.js`：混合曝光补偿（硬件 `exposureCompensation` 优先 + 软件亮度预览与成片同步兜底）
+- `src/hooks/useEdgeVision.js`：端侧零延迟视觉预检（450ms 降频推理，结合像素光影与懒加载 MediaPipe 33 点骨骼）
+- `src/utils/edgeVisionAnalyzer.js`：像素级主体/背景亮度、逆光、拉普拉斯清晰度与 33 点人体骨骼解析及端云协同数据格式化
 - `src/utils/photoCapture.js`：高清拍照管线（支持 `ImageCapture.takePhoto()` 设备走原生硬件出图，其余设备走 1080p 高清 Canvas 裁切兜底）
 - `src/utils/permissions.js`：跨端硬件权限解锁、后置镜头角色归类（超广角/主摄/长焦）与流切换
 - `src/utils/frameCapture.js`：离屏 Canvas 长边 640px / JPEG 0.65 无感压缩抽帧（同步变焦裁剪）

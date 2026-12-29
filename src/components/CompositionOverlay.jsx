@@ -74,6 +74,7 @@ export default function CompositionOverlay({
   rollAngleRef = null,
   pitchBeta = null,
   lastFrameKB = null,
+  edgeStatusLabel = '',
 }) {
   const [viewport, setViewport] = useState(() => readViewportSize())
   const [isVisible, setIsVisible] = useState(false)
@@ -307,9 +308,13 @@ export default function CompositionOverlay({
           <div className="absolute inset-x-0" style={{ bottom: '12%' }}>
             <div className="mb-1 flex items-center justify-between px-3">
               <span className="text-[10px] tracking-wider text-white/55 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
-                {pitchBeta != null ? `倾角 ${Math.round(pitchBeta)}°` : ''}
-                {pitchBeta != null && lastFrameKB ? ' · ' : ''}
-                {lastFrameKB ? `${lastFrameKB}KB` : ''}
+                {[
+                  pitchBeta != null ? `倾角 ${Math.round(pitchBeta)}°` : '',
+                  edgeStatusLabel,
+                  lastFrameKB ? `${lastFrameKB}KB` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
               </span>
               <span className="text-[10px] tracking-wider text-white/65 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
                 脚底安全线

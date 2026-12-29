@@ -1,0 +1,82 @@
+/**
+ * 应用版本号与更新公告配置（每次 Git 迭代同步更新）
+ */
+
+export const APP_VERSION = 'v1.5.0'
+export const LAST_SEEN_VERSION_KEY = 'ai_photo_coach_last_seen_version_v1'
+
+export const CHANGELOG = [
+  {
+    version: 'v1.5.0',
+    date: '2026-12-29',
+    title: '端云协同视觉预检 & 版本公告上线',
+    highlights: [
+      '新增端侧零延迟像素光影分析（毫秒级识别严重逆光、过曝与画面失焦）',
+      '新增自托管 MediaPipe 33 点人体关键点检测（本地精准判断切脚踝、头顶留白与人物居中，后台懒加载免国内 CDN 卡顿）',
+      '升级端云协同：调用 GLM 视觉大模型时自动附带端侧量化光影与人体坐标，导演建议更精准',
+      '启动页新增当前版本号显示与历史版本更新公告',
+    ],
+  },
+  {
+    version: 'v1.4.0',
+    date: '2026-12-29',
+    title: '曝光「小太阳」滑块 & 高清拍照优化',
+    highlights: [
+      '点击对焦框旁新增 iPhone 同款竖向「小太阳」曝光调节滑块，支持左上角一键归零',
+      '摄像头首选流升级至 1080p，安卓/鸿蒙支持设备优先调用 ImageCapture 原生硬件高像素出图',
+    ],
+  },
+  {
+    version: 'v1.3.0',
+    date: '2026-12-29',
+    title: '画幅比例切换 & 倒计时快门',
+    highlights: [
+      '支持全屏 / 3:4 经典人像 / 1:1 方图一键切换，构图线与成片裁切所见即所得',
+      '新增 关 / 3s / 5s 倒计时快门（大号读秒 + 滴答提示音 + 随时点快门取消）',
+    ],
+  },
+  {
+    version: 'v1.2.0',
+    date: '2026-12-29',
+    title: '60/120fps 动态水平仪 & 构图参考线',
+    highlights: [
+      '新增 4 档构图参考线（九宫格 / 黄金比例 / 仅脚底线 / 关闭）与顶部快捷切换',
+      '新增独立 rAF 驱动的丝滑动态水平仪（端平变绿提醒）与一键开关',
+    ],
+  },
+  {
+    version: 'v1.1.0',
+    date: '2026-12-29',
+    title: '苹果同款滑动变焦刻度盘 & 自动对焦',
+    highlights: [
+      '新增快捷圆钮 + 按住左右滑动展开 0.1× 高精度刻度盘，并支持跨焦段自动切换物理镜头',
+      '新增持续自动对焦（AF-C）、点击区域黄色对焦框及可自定义屏幕字幕策略',
+    ],
+  },
+  {
+    version: 'v1.0.0',
+    date: '2026-12-28',
+    title: 'AI 实时人像摄影导演公网首版',
+    highlights: [
+      '支持 iPhone / 安卓 / 华为鸿蒙三端公网免 Token 访问与微信内置浏览器引导',
+      '集成免费智谱 GLM 视觉导演、中文语音外放、四态陀螺仪防抖、AR 目标框与拍前拍后对比相册',
+    ],
+  },
+]
+
+export function hasUnseenUpdate() {
+  try {
+    const lastSeen = window.localStorage.getItem(LAST_SEEN_VERSION_KEY)
+    return lastSeen !== APP_VERSION
+  } catch {
+    return false
+  }
+}
+
+export function markCurrentVersionSeen() {
+  try {
+    window.localStorage.setItem(LAST_SEEN_VERSION_KEY, APP_VERSION)
+  } catch {
+    // ignore
+  }
+}

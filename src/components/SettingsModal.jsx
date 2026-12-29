@@ -4,6 +4,7 @@ import {
   DEFAULT_MODEL,
   FREE_GLM_MODELS,
 } from '../utils/glmClient.js'
+import { APP_VERSION } from '../constants/changelog.js'
 import { GRID_MODES } from './CompositionOverlay.jsx'
 
 const CAPTION_MODE_STORAGE_KEY = 'ai_photo_coach_caption_mode_v1'
@@ -42,6 +43,7 @@ export default function SettingsModal({
   captionMode,
   gridMode,
   levelEnabled,
+  edgeVisionEnabled,
   onSave,
   onClose,
 }) {
@@ -52,6 +54,9 @@ export default function SettingsModal({
   const [nextGridMode, setNextGridMode] = useState(gridMode || 'thirds')
   const [nextLevelEnabled, setNextLevelEnabled] = useState(
     levelEnabled !== undefined ? Boolean(levelEnabled) : true,
+  )
+  const [nextEdgeVision, setNextEdgeVision] = useState(
+    edgeVisionEnabled !== undefined ? Boolean(edgeVisionEnabled) : true,
   )
   const [showKey, setShowKey] = useState(false)
 
@@ -64,6 +69,7 @@ export default function SettingsModal({
       captionMode: nextCaptionMode,
       gridMode: nextGridMode,
       levelEnabled: nextLevelEnabled,
+      edgeVisionEnabled: nextEdgeVision,
     })
     onClose()
   }
@@ -74,6 +80,7 @@ export default function SettingsModal({
     setNextCaptionMode('fallback')
     setNextGridMode('thirds')
     setNextLevelEnabled(true)
+    setNextEdgeVision(true)
   }
 
   return (
@@ -90,7 +97,12 @@ export default function SettingsModal({
       >
         <div className="mb-4 flex items-center justify-between">
           <div>
-            <h2 className="text-base font-semibold text-white">AI 导演与相机设置</h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-semibold text-white">AI 导演与相机设置</h2>
+              <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-zinc-300">
+                {APP_VERSION}
+              </span>
+            </div>
             <p className="mt-0.5 text-[11px] text-zinc-400">
               {import.meta.env.PROD
                 ? '公网部署已配置云端 Key 时可留空，填写则优先使用自定义 Key'
@@ -157,6 +169,33 @@ export default function SettingsModal({
               <span
                 className={`block h-5 w-5 translate-y-0.5 rounded-full bg-white shadow transition-transform ${
                   nextLevelEnabled ? 'translate-x-5.5' : 'translate-x-0.5'
+                }`}
+              />
+            </button>
+          </div>
+
+          {/* 端侧 AI 视觉预检（光影逆光 + MediaPipe 人体骨骼关键点） */}
+          <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-black/40 px-3.5 py-2.5">
+            <div>
+              <p className="text-xs font-medium text-zinc-200">
+                端侧 AI 预检（光影 + 人体关键点）
+              </p>
+              <p className="text-[11px] text-zinc-400">
+                本地实时测逆光/切脚/头顶留白并辅助云端大模型
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={nextEdgeVision}
+              onClick={() => setNextEdgeVision((prev) => !prev)}
+              className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
+                nextEdgeVision ? 'bg-sky-500' : 'bg-zinc-600'
+              }`}
+            >
+              <span
+                className={`block h-5 w-5 translate-y-0.5 rounded-full bg-white shadow transition-transform ${
+                  nextEdgeVision ? 'translate-x-5.5' : 'translate-x-0.5'
                 }`}
               />
             </button>

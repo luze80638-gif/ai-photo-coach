@@ -89,11 +89,13 @@ function triggerDownload(url, filename, shouldRevoke = false) {
 export default function CameraViewfinder({
   stream,
   gyroPermission,
+  facingMode = 'environment',
   cameras = [],
   activeDeviceId = '',
   isSwitchingCamera = false,
   onSwitchCamera,
   onSwitchToDeviceId,
+  onToggleFrontBackCamera,
   onResumeCamera,
 }) {
   const viewfinderRef = useRef(null)
@@ -109,6 +111,8 @@ export default function CameraViewfinder({
   const trackEndedRef = useRef(false)
   const resumeCheckTimerRef = useRef(null)
   const beforeShotRef = useRef(null)
+  const recentHistoryRef = useRef([])
+  const isFrontCameraRef = useRef(false)
   const digitalZoomRef = useRef(1)
   const aspectModeRef = useRef('full')
   const softwareBrightnessRef = useRef(1)
@@ -156,8 +160,11 @@ export default function CameraViewfinder({
   const [comparisonRecords, setComparisonRecords] = useState([])
   const [isComparisonOpen, setIsComparisonOpen] = useState(false)
 
+  const isFrontCamera = facingMode === 'user'
+
   beforeShotRef.current = beforeShot
   aspectModeRef.current = aspectMode
+  isFrontCameraRef.current = isFrontCamera
 
   const showToast = useCallback((message) => {
     setToastMessage(message)
@@ -173,6 +180,7 @@ export default function CameraViewfinder({
       maxHeight: 720,
       quality: 0.72,
       digitalZoom: digitalZoomRef.current,
+      mirrorHorizontal: isFrontCameraRef.current,
     })
     if (snap) {
       setFreezeFrameUrl(snap)
@@ -223,6 +231,7 @@ export default function CameraViewfinder({
     stream,
     containerRef: viewfinderRef,
     disabled: isSettingsOpen || isComparisonOpen,
+    isFrontCamera,
     cameras,
     activeDeviceId,
     isSwitchingCamera,
@@ -387,6 +396,8 @@ export default function CameraViewfinder({
         quality: 0.9,
         digitalZoom: digitalZoomRef.current,
         aspectMode: aspectModeRef.current,
+        softwareBrightness: softwareBrightnessRef.current,
+        mirrorHorizontal: isFrontCameraRef.current,
       })
       if (snapshot) {
         setBeforeShot({
@@ -522,6 +533,7 @@ export default function CameraViewfinder({
       isComparisonOpen ||
       countdownLeft !== null ||
       isSwitchingCamera,
+    isFrontCamera,
     videoRef,
     digitalZoomRef,
     aspectModeRef,
@@ -590,6 +602,7 @@ export default function CameraViewfinder({
           digitalZoom: digitalZoomRef.current,
           aspectMode: aspectModeRef.current,
           softwareBrightness: softwareBrightnessRef.current,
+          mirrorHorizontal: isFrontCameraRef.current,
         })
         if (snapshot) {
           setBeforeShot({
@@ -601,37 +614,45 @@ export default function CameraViewfinder({
       }
 
       try {
-        // 1. 离屏 Canvas 压缩抽帧（长边 640px, JPEG 0.65，同步当前变焦、画幅与亮度）
+        // 1. 离屏 Canvas 压缩抽帧（长边 640px, JPEG 0.65，同步变焦、画幅、亮度与自拍镜像）
         const frame = captureCompressedFrame(video, {
           maxSide: 640,
           quality: 0.65,
           digitalZoom: digitalZoomRef.current,
           aspectMode: aspectModeRef.current,
           softwareBrightness: softwareBrightnessRef.current,
+          mirrorHorizontal: isFrontCameraRef.current,
         })
         setLastFrameKB(frame.sizeKB)
 
-        // 2. 调用智谱免费 GLM 视觉模型（端云协同：携带陀螺仪倾角 + 端侧光影/骨骼 + 目标 Pose 模板）
+        // 2. 调用智谱免费 GLM 视觉模型（端云协同 + 环境感知 + 多轮连贯记忆 + 前置自拍适配）
         const tiltInfo = getTiltInfo()
-        const edgeTelemetry =
-          edgeVisionEnabled || activePoseTemplate
-            ? buildTelemetryForGLM({
-                tiltInfo,
-                rollDeg: rollAngleRef.current,
-                zoom,
-                aspectMode: aspectModeRef.current,
-                poseTemplate: activePoseTemplate,
-              })
-            : ''
+        const edgeTelemetry = buildTelemetryForGLM({
+          tiltInfo,
+          rollDeg: rollAngleRef.current,
+          zoom,
+          aspectMode: aspectModeRef.current,
+          poseTemplate: activePoseTemplate,
+          isFront: isFrontCameraRef.current,
+        })
 
         const result = await analyzePortraitFrame({
           imageDataUrl: frame.dataUrl,
           apiConfig,
           tiltInfo,
           edgeTelemetry,
+          recentHistory: recentHistoryRef.current,
         })
 
         setAnalysisResult(result)
+        recentHistoryRef.current = [
+          ...recentHistoryRef.current.slice(-1),
+          {
+            score: result.score,
+            hud_text: result.hud_text,
+            voice_script: result.voice_script,
+          },
+        ]
 
         // 将首次分析得分绑定为“调整前”初始评分
         setBeforeShot((prev) => {
@@ -836,6 +857,22 @@ export default function CameraViewfinder({
     }
   }
 
+  const handleToggleFrontBackClick = async () => {
+    if (!onToggleFrontBackCamera || isSwitchingCamera) return
+    captureFreezeOverlay()
+    try {
+      const nextFacing = await onToggleFrontBackCamera()
+      if (nextFacing) {
+        syncZoomToLens(nextFacing === 'user' ? { isFront: true } : null)
+        recentHistoryRef.current = []
+        showToast(nextFacing === 'user' ? '已切换：前置自拍镜头' : '已切换：后置主摄')
+      }
+    } catch (err) {
+      setFreezeFrameUrl(null)
+      showToast(err?.message || '切换前后置镜头失败')
+    }
+  }
+
   const handleResetBaseline = () => {
     const video = videoRef.current
     const snapshot = captureSnapshotDataUrl(video, {
@@ -843,6 +880,8 @@ export default function CameraViewfinder({
       quality: 0.9,
       digitalZoom: digitalZoomRef.current,
       aspectMode: aspectModeRef.current,
+      softwareBrightness: softwareBrightnessRef.current,
+      mirrorHorizontal: isFrontCameraRef.current,
     })
     if (snapshot) {
       setBeforeShot({
@@ -850,6 +889,7 @@ export default function CameraViewfinder({
         score: null,
         capturedAt: Date.now(),
       })
+      recentHistoryRef.current = []
       setIsComparisonOpen(false)
       showToast('已重新锁定「调整前」基准画面')
     } else {
@@ -894,6 +934,7 @@ export default function CameraViewfinder({
       digitalZoom: digitalZoomRef.current,
       aspectMode: aspectModeRef.current,
       softwareBrightness: softwareBrightnessRef.current,
+      mirrorHorizontal: isFrontCameraRef.current,
     })
 
     try {
@@ -904,6 +945,7 @@ export default function CameraViewfinder({
         digitalZoom: digitalZoomRef.current,
         aspectMode: aspectModeRef.current,
         softwareBrightness: softwareBrightnessRef.current,
+        mirrorHorizontal: isFrontCameraRef.current,
       })
 
       if (photo.blob) {
@@ -1098,7 +1140,7 @@ export default function CameraViewfinder({
       ref={viewfinderRef}
       className="fixed inset-0 h-[100dvh] w-screen overflow-hidden bg-black select-none touch-none"
     >
-      {/* 底层：全屏后置摄像头实时取景（支持变焦、曝光亮度预览与点击区域对焦） */}
+      {/* 底层：全屏实时取景（前置自拍自动水平镜像，支持变焦、曝光亮度预览与点击对焦） */}
       <video
         ref={videoRef}
         autoPlay
@@ -1109,7 +1151,11 @@ export default function CameraViewfinder({
           isPinching || isDialDragging ? '' : 'transition-transform duration-150'
         }`}
         style={{
-          transform: digitalZoom > 1 ? `scale(${digitalZoom})` : undefined,
+          transform: isFrontCamera
+            ? `scaleX(-1) scale(${digitalZoom})`
+            : digitalZoom > 1
+              ? `scale(${digitalZoom})`
+              : undefined,
           filter:
             softwareBrightness !== 1
               ? `brightness(${softwareBrightness})`
@@ -1313,7 +1359,7 @@ export default function CameraViewfinder({
               )}
           </button>
 
-          {/* 右侧：实时审美评分 + 多镜头切换（安卓/鸿蒙多摄兼容） + API 设置按钮 */}
+          {/* 右侧：实时审美评分 + 前后置翻转摄像头 + 后置多镜头切换 + API 设置 */}
           <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
             <div className="flex h-9 items-center rounded-full border border-white/15 bg-black/45 px-2.5 backdrop-blur-md">
               <span className={`text-xs font-semibold tabular-nums ${scoreBadgeClass}`}>
@@ -1321,17 +1367,46 @@ export default function CameraViewfinder({
               </span>
             </div>
 
-            {cameras.length >= 2 && (
+            <button
+              type="button"
+              onClick={handleToggleFrontBackClick}
+              disabled={isSwitchingCamera}
+              aria-label={isFrontCamera ? '切换至后置摄像头' : '切换至前置摄像头'}
+              title={isFrontCamera ? '当前前置，点此切后置' : '当前后置，点此切前置自拍'}
+              className={`flex h-9 w-9 items-center justify-center rounded-full border backdrop-blur-md active:scale-90 disabled:opacity-50 ${
+                isFrontCamera
+                  ? 'border-sky-400/55 bg-sky-500/25 text-sky-200'
+                  : 'border-white/15 bg-black/45 text-white'
+              }`}
+            >
+              <svg
+                className={`h-4 w-4 ${isSwitchingCamera ? 'animate-spin' : ''}`}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5" />
+                <path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5" />
+                <circle cx="12" cy="12" r="3" />
+                <path d="m18 22-3-3 3-3" />
+                <path d="m6 2 3 3-3 3" />
+              </svg>
+            </button>
+
+            {!isFrontCamera && cameras.length >= 2 && (
               <button
                 type="button"
                 onClick={handleCameraSwitchClick}
                 disabled={isSwitchingCamera}
-                aria-label="切换后置镜头"
+                aria-label="切换后置多镜头"
                 title={`当前：${cameras.find((c) => c.deviceId === activeDeviceId)?.shortName || '默认镜头'}`}
                 className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md active:scale-90 disabled:opacity-50"
               >
                 <svg
-                  className={`h-4 w-4 ${isSwitchingCamera ? 'animate-spin' : ''}`}
+                  className="h-4 w-4"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -1339,10 +1414,10 @@ export default function CameraViewfinder({
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 >
-                  <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-                  <path d="M3 3v5h5" />
-                  <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
-                  <path d="M16 16h5v5" />
+                  <circle cx="12" cy="12" r="8" />
+                  <circle cx="12" cy="12" r="3" />
+                  <line x1="12" y1="2" x2="12" y2="4" />
+                  <line x1="12" y1="20" x2="12" y2="22" />
                 </svg>
               </button>
             )}
@@ -1476,8 +1551,8 @@ export default function CameraViewfinder({
           )}
         </div>
 
-        {/* 端侧零延迟预警（优先机位俯拍预警，其次端侧切脚踝/逆光/头顶贴边预警） */}
-        {isDownwardTiltWarning ? (
+        {/* 端侧零延迟预警（前置自拍时不提示后置专属的死亡俯拍；优先俯拍，其次端侧切脚/逆光/头顶预警） */}
+        {!isFrontCamera && isDownwardTiltWarning ? (
           <div className="flex max-w-[92vw] items-center gap-1.5 rounded-2xl border border-amber-400/50 bg-amber-950/75 px-4 py-2 text-xs font-semibold text-amber-100 shadow-lg backdrop-blur-md">
             <span>📐 机位太高显腿短，放低至腰部仰拍</span>
           </div>

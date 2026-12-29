@@ -40,6 +40,7 @@ export function captureCompressedFrame(
     digitalZoom = 1,
     aspectMode = 'full',
     softwareBrightness = 1,
+    mirrorHorizontal = false,
   } = {},
 ) {
   if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
@@ -73,7 +74,15 @@ export function captureCompressedFrame(
       softwareBrightness !== 1 ? `brightness(${softwareBrightness})` : 'none'
   }
 
-  ctx.drawImage(video, sx, sy, sw, sh, 0, 0, targetWidth, targetHeight)
+  if (mirrorHorizontal) {
+    ctx.save()
+    ctx.translate(targetWidth, 0)
+    ctx.scale(-1, 1)
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, targetWidth, targetHeight)
+    ctx.restore()
+  } else {
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, targetWidth, targetHeight)
+  }
 
   if ('filter' in ctx) {
     ctx.filter = 'none'

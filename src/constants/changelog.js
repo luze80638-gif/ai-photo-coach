@@ -2,10 +2,21 @@
  * 应用版本号与更新公告配置（每次 Git 迭代同步更新）
  */
 
-export const APP_VERSION = 'v1.6.1'
+export const APP_VERSION = 'v1.7.0'
 export const LAST_SEEN_VERSION_KEY = 'ai_photo_coach_last_seen_version_v1'
 
 export const CHANGELOG = [
+  {
+    version: 'v1.7.0',
+    date: '2026-12-29',
+    title: '前置自拍一键切换 & 环境感知多轮 AI 导演',
+    highlights: [
+      '右上角新增独立「前置 / 后置」一键翻转摄像头按钮，自拍自动水平镜像且成片/对比图同步所见即所得',
+      '前置自拍模式下自动切换专属自拍指挥口吻，关闭后置专属的俯拍/切脚预警',
+      '重构 AI 导演 Prompt：主动观察人物旁边的窗光、道具、绿植与背景杂物，支持灵动留白与道具互动，不再死板要求居中',
+      '新增多轮连贯记忆：记住最近建议不重复念套话，调整到位后自动推进下一步指导',
+    ],
+  },
   {
     version: 'v1.6.1',
     date: '2026-12-29',

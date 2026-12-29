@@ -19,7 +19,7 @@
 ## 3. 核心目录结构
 - `functions/api/glm.js`：云端同源代理函数（保护 API Key + 消除移动端 CORS）
 - `public/mediapipe/`：自托管 MediaPipe WASM 运行时与 `pose_landmarker_lite.task`（配合 `public/_headers` 强缓存，国内免 Google CDN）
-- `src/constants/changelog.js`：统一版本号（当前 `v1.6.0`）与启动页更新公告/历史版本记录
+- `src/constants/changelog.js`：统一版本号（当前 `v1.7.0`）与启动页更新公告/历史版本记录
 - `src/constants/poseTemplates.js`：6 款高频人像 Pose 矢量轮廓模板与左右镜像持久化
 - `src/App.jsx`：顶层权限启动流转、多摄像头流生命周期与切镜头调度
 - `src/components/LaunchScreen.jsx`：启动引导页（点击一次性解锁摄像头/陀螺仪/语音/全屏）

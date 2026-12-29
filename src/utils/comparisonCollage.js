@@ -75,6 +75,7 @@ export function captureSnapshotDataUrl(
     digitalZoom = 1,
     aspectMode = 'full',
     softwareBrightness = 1,
+    mirrorHorizontal = false,
   } = {},
 ) {
   if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
@@ -102,7 +103,15 @@ export function captureSnapshotDataUrl(
     ctx.filter = `brightness(${softwareBrightness})`
   }
 
-  ctx.drawImage(video, sx, sy, sw, sh, 0, 0, w, h)
+  if (mirrorHorizontal) {
+    ctx.save()
+    ctx.translate(w, 0)
+    ctx.scale(-1, 1)
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, w, h)
+    ctx.restore()
+  } else {
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, w, h)
+  }
   return canvas.toDataURL('image/jpeg', quality)
 }
 

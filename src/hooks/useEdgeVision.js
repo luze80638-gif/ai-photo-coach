@@ -88,6 +88,7 @@ async function getOrCreatePoseLandmarker() {
 export function useEdgeVision({
   enabled,
   paused,
+  isFrontCamera = false,
   videoRef,
   digitalZoomRef,
   aspectModeRef,
@@ -212,6 +213,7 @@ export function useEdgeVision({
         const candidate = selectEdgeWarning({
           lighting: lightingMetrics,
           pose: poseMetrics,
+          isFrontCamera,
         })
         const nextCode = candidate?.code || null
 
@@ -240,6 +242,7 @@ export function useEdgeVision({
   }, [
     enabled,
     paused,
+    isFrontCamera,
     videoRef,
     digitalZoomRef,
     aspectModeRef,
@@ -250,7 +253,7 @@ export function useEdgeVision({
    * 供 GLM 诊断调用：将最新端侧光影 + 人体关键点 + 陀螺仪数据拼成结构化端云协同描述
    */
   const buildTelemetryForGLM = useCallback(
-    ({ tiltInfo, rollDeg, zoom, aspectMode, poseTemplate = null }) => {
+    ({ tiltInfo, rollDeg, zoom, aspectMode, poseTemplate = null, isFront = false }) => {
       const snap = latestMetricsRef.current
       const isFresh = Date.now() - snap.updatedAt < 4000
       return formatEdgeTelemetryForGLM({
@@ -261,6 +264,7 @@ export function useEdgeVision({
         lighting: isFresh ? snap.lighting : null,
         pose: isFresh ? snap.pose : null,
         poseTemplate,
+        isFrontCamera: isFront,
       })
     },
     [],

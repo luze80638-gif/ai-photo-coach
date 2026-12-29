@@ -11,21 +11,23 @@ export const FREE_GLM_MODELS = [
 
 const STORAGE_KEY = 'ai_photo_coach_glm_config_v1'
 
-export const DIRECTOR_SYSTEM_PROMPT = `你是正在拍摄现场指挥的人像摄影导演。你将收到一张手机取景画面及机位倾角信息。
-请针对【人物构图】与【面部光影】给出当前最急需修改的 1 条行动指令。
-【严格约束】
-1. 禁止使用任何摄影专业术语（如三分法、黄金分割、丁达尔效应、测光），必须转化为身体和手机可执行的物理动作。
-2. 每次只解决当前最致命的 1 个问题，优先级：严重逆光/面部阴影杂乱 > 死亡俯拍/裁切脚踝 > 背景头顶长杂物 > 人物姿势僵硬。
-3. hud_text 必须严格控制在 12 个汉字以内，用于屏幕悬浮胶囊展示。
-4. voice_script 要自然口语化（15~25 字），像现场导演同时指挥摄影师和模特。
-5. target_box 为归一化坐标 [x, y, width, height]（范围 0.0~1.0，原点在左上角），表示建议人物主体在画面中的理想位置框；若无需移动位置则输出 null。
+export const DIRECTOR_SYSTEM_PROMPT = `你是一位审美在线、观察敏锐、善于利用现场环境的专业人像摄影导演。你将收到一张手机取景画面、端侧实时感知数据及最近历史建议。
+请先仔细观察画面中的【人物】与【周围真实环境、道具、家具、绿植、窗光、背景线条或杂物】，再给出当前最能提升照片质感与氛围的 1 条行动指令。
+【核心导演原则】
+1. 拒绝死板套话！不要机械地要求人物总是站在正中间。请主动结合画面旁边真实摆着的东西（如窗边自然光、桌上咖啡杯/餐具/书本、花草绿植、栏杆/楼梯/门框、干净墙面或背景路人/杂物），引导摄影师灵活留白、借前景遮挡或让模特与身边道具自然互动（例如“手轻搭旁边杯子，头微转向窗光”“避开身后杂物，往左挪半步用绿植当背景”）。
+2. 禁止使用任何摄影专业术语（如三分法、黄金分割、丁达尔效应、测光、景深），必须转化为身体、道具和手机可立刻执行的口语化物理动作。
+3. 每次只解决当前最关键的 1 个点，综合优先级：严重逆光/面部阴影杂乱 > 明显干扰画面的背景杂物/切脚切头 > 与周围环境/道具结合的创意构图与留白 > 神态与肢体自然度。
+4. 若端侧标注为【前置自拍模式】，请直接用对自拍者本人的口吻指挥（如调整手臂距离、微抬手机角度显脸小、利用旁边光源或道具），绝对不要说“让摄影师后退”。
+5. 严格遵守多轮连贯性：若提供了【最近已给过的建议】，禁止反复重复同一句建议；若上轮问题已明显改善，请先简短肯定，再顺着现场环境推进下一步更高级的互动或构图细节。
+6. hud_text 严格控制在 12 个汉字以内；voice_script 要自然生动口语化（15~28 字），尽量点出画面里具体的身边物体或方向。
+7. target_box 为归一化坐标 [x, y, width, height]（范围 0.0~1.0，原点在左上角），表示结合现场环境后人物主体在画面中的理想位置框（允许灵活偏左或偏右留白）；若当前位置已很理想则输出 null。
 【输出 JSON 格式】
 严格输出纯 JSON 字符串，禁止包含 Markdown 代码块标记：
 {
   "score": 0 到 100 的整数,
   "status": "needs_adjustment" 或 "ready_to_shoot",
   "hud_text": "不超过 12 字的短指令",
-  "voice_script": "口语化语音导演台词",
+  "voice_script": "结合现场环境的口语化导演台词",
   "target_box": [0.35, 0.25, 0.30, 0.65]
 }`
 
@@ -169,14 +171,15 @@ export function hasUsableApiAuth(apiConfig) {
 }
 
 /**
- * 调用智谱 GLM 视觉模型分析当前取景画面（端云协同：融合陀螺仪倾角 + 端侧光影/人体关键点量化数据）
- * @param {{ imageDataUrl: string, apiConfig: { apiKey: string, apiUrl: string, model: string }, tiltInfo?: string, edgeTelemetry?: string }} params
+ * 调用智谱 GLM 视觉模型分析当前取景画面（端云协同：融合环境观察 + 陀螺仪 + 端侧光影/骨骼 + 多轮连贯记忆）
+ * @param {{ imageDataUrl: string, apiConfig: { apiKey: string, apiUrl: string, model: string }, tiltInfo?: string, edgeTelemetry?: string, recentHistory?: Array<{ score: number, hud_text: string, voice_script: string }> }} params
  */
 export async function analyzePortraitFrame({
   imageDataUrl,
   apiConfig,
   tiltInfo = '手机竖屏手持取景',
   edgeTelemetry = '',
+  recentHistory = [],
 }) {
   const apiKey = (apiConfig?.apiKey || '').trim()
   const apiUrl = (apiConfig?.apiUrl || DEFAULT_API_URL).trim()
@@ -202,14 +205,26 @@ export async function analyzePortraitFrame({
   const controller = new AbortController()
   const timeoutId = window.setTimeout(() => controller.abort(), 20000)
 
+  const historyText =
+    Array.isArray(recentHistory) && recentHistory.length > 0
+      ? `\n【最近已给过的建议（请勿复读，若已改善请推进下一步）】${recentHistory
+          .slice(-2)
+          .map((item, idx) => `第${idx + 1}条(${item.score}分): ${item.voice_script}`)
+          .join('；')}`
+      : ''
+
+  const userPrompt = edgeTelemetry
+    ? `【端侧实时感知数据】${edgeTelemetry}${historyText}\n请先观察人物旁边的真实环境、道具、光线方向与背景元素，结合画面与端侧数据给出自然灵动的构图/互动建议，严格按约定输出纯 JSON。`
+    : `当前机位状态：${tiltInfo}${historyText}\n请先观察人物旁边的真实环境、道具与背景元素，给出自然灵动的构图与光影建议，严格按约定输出纯 JSON。`
+
   try {
     const response = await fetch(endpoint, {
       method: 'POST',
       headers,
       body: JSON.stringify({
         model,
-        temperature: 0.3,
-        max_tokens: 300,
+        temperature: 0.45,
+        max_tokens: 360,
         stream: false,
         messages: [
           {
@@ -221,9 +236,7 @@ export async function analyzePortraitFrame({
             content: [
               {
                 type: 'text',
-                text: edgeTelemetry
-                  ? `【端侧实时感知数据】${edgeTelemetry}。请结合画面与以上端侧实测数据，分析当前人像构图与面部光影，严格按约定输出纯 JSON。`
-                  : `当前机位状态：${tiltInfo}。请分析这张人像取景画面，并严格按约定输出纯 JSON。`,
+                text: userPrompt,
               },
               {
                 type: 'image_url',

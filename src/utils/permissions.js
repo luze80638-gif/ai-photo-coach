@@ -327,12 +327,80 @@ export async function switchCameraByDeviceId(currentStream, deviceId) {
 }
 
 /**
- * 从后台切回前台或视频轨被系统终止后，重新拉起摄像头流
- * 优先复用原镜头 deviceId，若设备 ID 失效则自动回退默认后置主摄
+ * 切换到前置或后置摄像头（先释放旧轨，确保安卓/华为鸿蒙切换前后置不报设备占用错误）
+ * @param {MediaStream | null} currentStream
+ * @param {'environment' | 'user'} targetFacing
  */
-export async function reacquireCameraStream(currentStream, preferredDeviceId = '') {
+export async function requestCameraByFacing(currentStream, targetFacing = 'environment') {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw new Error('当前环境不支持切换前后置摄像头')
+  }
+
   if (currentStream) {
     currentStream.getTracks().forEach((track) => track.stop())
+  }
+
+  const facing = targetFacing === 'user' ? 'user' : 'environment'
+  let nextStream = null
+
+  try {
+    nextStream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: facing,
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+      },
+      audio: false,
+    })
+  } catch (err) {
+    if (err?.name === 'OverconstrainedError') {
+      try {
+        nextStream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: facing,
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+          audio: false,
+        })
+      } catch {
+        nextStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: facing },
+          audio: false,
+        })
+      }
+    } else {
+      throw mapCameraError(err)
+    }
+  }
+
+  const cameras = await listAvailableCameras()
+  const activeDeviceId =
+    nextStream.getVideoTracks?.()?.[0]?.getSettings?.()?.deviceId || ''
+
+  return {
+    stream: nextStream,
+    cameras,
+    activeDeviceId,
+    facingMode: facing,
+  }
+}
+
+/**
+ * 从后台切回前台或视频轨被系统终止后，重新拉起摄像头流
+ * 优先按当前前后置方向与原镜头 deviceId 重连，若设备 ID 失效则自动回退同方向默认镜头
+ */
+export async function reacquireCameraStream(
+  currentStream,
+  preferredDeviceId = '',
+  preferredFacing = 'environment',
+) {
+  if (currentStream) {
+    currentStream.getTracks().forEach((track) => track.stop())
+  }
+
+  if (preferredFacing === 'user') {
+    return requestCameraByFacing(null, 'user')
   }
 
   let nextStream = null
@@ -359,6 +427,7 @@ export async function reacquireCameraStream(currentStream, preferredDeviceId = '
     stream: nextStream,
     cameras,
     activeDeviceId,
+    facingMode: 'environment',
   }
 }
 

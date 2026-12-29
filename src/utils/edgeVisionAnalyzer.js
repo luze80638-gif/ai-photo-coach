@@ -275,8 +275,8 @@ export function extractPoseMetrics(landmarks) {
 /**
  * 根据端侧像素光影 + MediaPipe 骨骼关键点生成最高优先级的零延迟本地预警
  */
-export function selectEdgeWarning({ lighting, pose }) {
-  if (pose?.hasPerson && pose.isAnkleNearBottom) {
+export function selectEdgeWarning({ lighting, pose, isFrontCamera = false }) {
+  if (!isFrontCamera && pose?.hasPerson && pose.isAnkleNearBottom) {
     return {
       code: 'ankle_cut',
       text: '🦶 脚踝快被切掉了，往后退半步或压低镜头',
@@ -320,10 +320,15 @@ export function formatEdgeTelemetryForGLM({
   lighting,
   pose,
   poseTemplate = null,
+  isFrontCamera = false,
 }) {
-  const parts = []
+  const parts = [
+    isFrontCamera
+      ? '【前置自拍模式】用户正使用前置摄像头自拍（画面已镜像，左右方向与用户所见一致）'
+      : '【后置拍摄模式】',
+  ]
 
-  if (tiltInfo) {
+  if (tiltInfo && !isFrontCamera) {
     parts.push(`机位姿态：${tiltInfo}`)
   }
   if (typeof rollDeg === 'number' && Number.isFinite(rollDeg)) {

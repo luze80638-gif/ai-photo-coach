@@ -51,6 +51,7 @@ async function renderSourceToHighResJpeg(
     digitalZoom = 1,
     aspectMode = 'full',
     softwareBrightness = 1,
+    mirrorHorizontal = false,
     maxLongSide = 3000,
     upscaleToBase = false,
   } = {},
@@ -89,7 +90,15 @@ async function renderSourceToHighResJpeg(
     ctx.filter = `brightness(${softwareBrightness})`
   }
 
-  ctx.drawImage(source, sx, sy, sw, sh, 0, 0, outW, outH)
+  if (mirrorHorizontal) {
+    ctx.save()
+    ctx.translate(outW, 0)
+    ctx.scale(-1, 1)
+    ctx.drawImage(source, sx, sy, sw, sh, 0, 0, outW, outH)
+    ctx.restore()
+  } else {
+    ctx.drawImage(source, sx, sy, sw, sh, 0, 0, outW, outH)
+  }
 
   const { blob, dataUrl } = await canvasToJpegResult(canvas, 0.95)
   return {
@@ -143,6 +152,7 @@ export async function captureHighResPhoto({
   digitalZoom = 1,
   aspectMode = 'full',
   softwareBrightness = 1,
+  mirrorHorizontal = false,
 }) {
   if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
     throw new Error('相机画面准备中，请稍候')
@@ -166,6 +176,7 @@ export async function captureHighResPhoto({
               digitalZoom,
               aspectMode,
               softwareBrightness,
+              mirrorHorizontal,
               maxLongSide: 3000,
               upscaleToBase: false,
             },
@@ -187,6 +198,7 @@ export async function captureHighResPhoto({
       digitalZoom,
       aspectMode,
       softwareBrightness,
+      mirrorHorizontal,
       maxLongSide: 2560,
       upscaleToBase: true,
     },

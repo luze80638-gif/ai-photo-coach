@@ -33,6 +33,7 @@ export function useCameraZoom({
   stream,
   containerRef,
   disabled = false,
+  isFrontCamera = false,
   cameras = [],
   activeDeviceId = '',
   isSwitchingCamera = false,
@@ -65,14 +66,17 @@ export function useCameraZoom({
     [cameras, activeDeviceId],
   )
 
-  const isFrontActive = Boolean(activeCamera?.isFront)
+  const isFrontActive = Boolean(isFrontCamera || activeCamera?.isFront)
   const activeBaseZoom = useMemo(
     () => (isFrontActive ? 1 : getLensBaseZoom(activeDeviceId, rearLensMap)),
     [isFrontActive, activeDeviceId, rearLensMap],
   )
   const activeLensLabel = useMemo(
-    () => getLensDisplayTag(activeDeviceId, rearLensMap, cameras),
-    [activeDeviceId, rearLensMap, cameras],
+    () =>
+      isFrontActive
+        ? '前置'
+        : getLensDisplayTag(activeDeviceId, rearLensMap, cameras),
+    [isFrontActive, activeDeviceId, rearLensMap, cameras],
   )
 
   // 检测当前视频轨是否支持原生硬件 zoom（自动切镜头时保留当前 zoom 不重置）

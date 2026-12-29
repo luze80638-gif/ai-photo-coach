@@ -2,10 +2,19 @@
  * 应用版本号与更新公告配置（每次 Git 迭代同步更新）
  */
 
-export const APP_VERSION = 'v1.6.0'
+export const APP_VERSION = 'v1.6.1'
 export const LAST_SEEN_VERSION_KEY = 'ai_photo_coach_last_seen_version_v1'
 
 export const CHANGELOG = [
+  {
+    version: 'v1.6.1',
+    date: '2026-12-29',
+    title: '修复切后台/锁屏后 AI 语音继续播放问题',
+    highlights: [
+      '离开浏览器、切换应用或锁屏瞬间立刻停止正在播报的 AI 语音与倒计时',
+      '切后台期间自动暂停端侧视觉推理与自动诊断，拦截在途请求的延迟发声，更省电不扰民',
+    ],
+  },
   {
     version: 'v1.6.0',
     date: '2026-12-29',

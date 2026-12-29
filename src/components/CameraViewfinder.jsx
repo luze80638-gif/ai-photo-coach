@@ -116,6 +116,9 @@ export default function CameraViewfinder({
   const [isVideoReady, setIsVideoReady] = useState(false)
   const [isFlashing, setIsFlashing] = useState(false)
   const [isDraggingExposure, setIsDraggingExposure] = useState(false)
+  const [isPageHidden, setIsPageHidden] = useState(
+    () => typeof document !== 'undefined' && document.hidden,
+  )
   const [toastMessage, setToastMessage] = useState('')
   const [freezeFrameUrl, setFreezeFrameUrl] = useState(null)
 
@@ -398,10 +401,49 @@ export default function CameraViewfinder({
 
   const hasApiAuth = hasUsableApiAuth(apiConfig)
 
+  // 监听离开浏览器 / 切后台 / 锁屏：立刻掐断后台语音与倒计时，并暂停端侧推理与自动诊断
+  useEffect(() => {
+    const handleEnterBackground = () => {
+      setIsPageHidden(true)
+      stopDirectorSpeech()
+      setIsSpeaking(false)
+      if (countdownIntervalRef.current) {
+        window.clearInterval(countdownIntervalRef.current)
+        countdownIntervalRef.current = null
+      }
+      setCountdownLeft(null)
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.hidden || document.visibilityState !== 'visible') {
+        handleEnterBackground()
+      } else {
+        setIsPageHidden(false)
+      }
+    }
+
+    const handlePageShow = () => {
+      if (!document.hidden) {
+        setIsPageHidden(false)
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    window.addEventListener('pagehide', handleEnterBackground)
+    window.addEventListener('pageshow', handlePageShow)
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      window.removeEventListener('pagehide', handleEnterBackground)
+      window.removeEventListener('pageshow', handlePageShow)
+    }
+  }, [])
+
   // Stage 2 升级：端侧零延迟视觉预检（像素光影 + 自托管 MediaPipe 33 点人体关键点）
   const { poseEngineStatus, edgeWarning, buildTelemetryForGLM } = useEdgeVision({
     enabled: isVideoReady && edgeVisionEnabled,
     paused:
+      isPageHidden ||
       isSettingsOpen ||
       isComparisonOpen ||
       countdownLeft !== null ||
@@ -426,6 +468,7 @@ export default function CameraViewfinder({
   } = useDirectorStateMachine({
     enabled: isVideoReady,
     paused:
+      isPageHidden ||
       isSettingsOpen ||
       isComparisonOpen ||
       countdownLeft !== null ||
@@ -522,8 +565,12 @@ export default function CameraViewfinder({
           return { ...prev, score: result.score }
         })
 
-        // 3. 中文语音导演播报 + 国产机型无 TTS 提示音兜底 + 3.5 秒冷却期
-        if (voiceEnabled && result.voice_script) {
+        // 3. 中文语音导演播报（仅在前台可见时发声；离开浏览器/锁屏期间绝不后台播报）
+        const isForeground =
+          typeof document === 'undefined' ||
+          (!document.hidden && document.visibilityState === 'visible')
+
+        if (voiceEnabled && result.voice_script && isForeground) {
           enterCooldownSpeaking()
           speakDirectorScript(result.voice_script, {
             enabled: true,

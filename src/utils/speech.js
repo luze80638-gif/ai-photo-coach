@@ -67,6 +67,7 @@ export function unlockAudioAndSpeech() {
  * 播放柔和的双音提示音（用于国产安卓/鸿蒙浏览器无 TTS 语音包时的听觉兜底）
  */
 export function playSoftDirectorCue(isReady = false) {
+  if (typeof document !== 'undefined' && document.hidden) return
   try {
     const ctx = getAudioContext()
     if (!ctx) return
@@ -101,6 +102,7 @@ export function playSoftDirectorCue(isReady = false) {
  * 倒计时快门每秒轻滴答提示音（最后 1 秒音调略高提醒准备定格）
  */
 export function playCountdownBeep(isFinal = false) {
+  if (typeof document !== 'undefined' && document.hidden) return
   try {
     const ctx = getAudioContext()
     if (!ctx) return
@@ -182,7 +184,13 @@ export function speakDirectorScript(
 ) {
   const cleanText = String(script || '').trim()
 
-  if (!enabled || !cleanText) {
+  if (
+    !enabled ||
+    !cleanText ||
+    (typeof document !== 'undefined' &&
+      (document.hidden || document.visibilityState !== 'visible'))
+  ) {
+    stopDirectorSpeech()
     onEnd?.()
     return
   }

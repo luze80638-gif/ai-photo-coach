@@ -327,6 +327,42 @@ export async function switchCameraByDeviceId(currentStream, deviceId) {
 }
 
 /**
+ * 从后台切回前台或视频轨被系统终止后，重新拉起摄像头流
+ * 优先复用原镜头 deviceId，若设备 ID 失效则自动回退默认后置主摄
+ */
+export async function reacquireCameraStream(currentStream, preferredDeviceId = '') {
+  if (currentStream) {
+    currentStream.getTracks().forEach((track) => track.stop())
+  }
+
+  let nextStream = null
+  if (preferredDeviceId) {
+    try {
+      nextStream = await switchCameraByDeviceId(null, preferredDeviceId)
+    } catch {
+      nextStream = null
+    }
+  }
+
+  if (!nextStream) {
+    nextStream = await requestRearCamera()
+  }
+
+  const cameras = await listAvailableCameras()
+  const activeDeviceId =
+    nextStream.getVideoTracks?.()?.[0]?.getSettings?.()?.deviceId ||
+    preferredDeviceId ||
+    cameras[0]?.deviceId ||
+    ''
+
+  return {
+    stream: nextStream,
+    cameras,
+    activeDeviceId,
+  }
+}
+
+/**
  * 在用户点击启动按钮时一次性请求并解锁：陀螺仪、语音/音频引擎、竖屏全屏与后置摄像头
  */
 export async function requestStage1Permissions() {

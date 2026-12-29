@@ -5,6 +5,7 @@ import PortraitLockOverlay from './components/PortraitLockOverlay.jsx'
 import InAppBrowserGuard from './components/InAppBrowserGuard.jsx'
 import {
   listAvailableCameras,
+  reacquireCameraStream,
   requestStage1Permissions,
   switchCameraByDeviceId,
 } from './utils/permissions.js'
@@ -19,9 +20,11 @@ export default function App() {
   const [errorMessage, setErrorMessage] = useState('')
 
   const streamRef = useRef(null)
+  const activeDeviceIdRef = useRef('')
   const switchingRef = useRef(false)
 
   streamRef.current = stream
+  activeDeviceIdRef.current = activeDeviceId
 
   useEffect(() => {
     if (!stream) return
@@ -86,6 +89,28 @@ export default function App() {
     return handleSwitchToDeviceId(nextCamera.deviceId)
   }, [cameras, activeDeviceId, handleSwitchToDeviceId])
 
+  const handleResumeCamera = useCallback(async () => {
+    if (switchingRef.current) return false
+    switchingRef.current = true
+    setIsSwitchingCamera(true)
+
+    try {
+      const result = await reacquireCameraStream(
+        streamRef.current,
+        activeDeviceIdRef.current,
+      )
+      if (result.cameras.length > 0) {
+        setCameras(result.cameras)
+      }
+      setActiveDeviceId(result.activeDeviceId)
+      setStream(result.stream)
+      return true
+    } finally {
+      switchingRef.current = false
+      setIsSwitchingCamera(false)
+    }
+  }, [])
+
   return (
     <>
       {!stream ? (
@@ -103,6 +128,7 @@ export default function App() {
           isSwitchingCamera={isSwitchingCamera}
           onSwitchCamera={handleSwitchCamera}
           onSwitchToDeviceId={handleSwitchToDeviceId}
+          onResumeCamera={handleResumeCamera}
         />
       )}
       <PortraitLockOverlay />

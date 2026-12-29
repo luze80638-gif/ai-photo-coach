@@ -94,6 +94,7 @@ export default function CameraViewfinder({
   isSwitchingCamera = false,
   onSwitchCamera,
   onSwitchToDeviceId,
+  onResumeCamera,
 }) {
   const viewfinderRef = useRef(null)
   const videoRef = useRef(null)
@@ -104,6 +105,9 @@ export default function CameraViewfinder({
   const countdownIntervalRef = useRef(null)
   const analyzingLockRef = useRef(false)
   const capturingPhotoRef = useRef(false)
+  const resumingCameraRef = useRef(false)
+  const trackEndedRef = useRef(false)
+  const resumeCheckTimerRef = useRef(null)
   const beforeShotRef = useRef(null)
   const digitalZoomRef = useRef(1)
   const aspectModeRef = useRef('full')
@@ -116,6 +120,7 @@ export default function CameraViewfinder({
   const [isVideoReady, setIsVideoReady] = useState(false)
   const [isFlashing, setIsFlashing] = useState(false)
   const [isDraggingExposure, setIsDraggingExposure] = useState(false)
+  const [needsManualResume, setNeedsManualResume] = useState(false)
   const [isPageHidden, setIsPageHidden] = useState(
     () => typeof document !== 'undefined' && document.hidden,
   )
@@ -329,8 +334,18 @@ export default function CameraViewfinder({
     video.muted = true
     video.srcObject = stream
 
+    const videoTrack = stream.getVideoTracks?.()?.[0]
+    trackEndedRef.current = !videoTrack || videoTrack.readyState !== 'live'
+    setNeedsManualResume(false)
+
+    const handleTrackEnded = () => {
+      trackEndedRef.current = true
+    }
+    videoTrack?.addEventListener?.('ended', handleTrackEnded)
+
     const handleReady = () => {
       setIsVideoReady(true)
+      setNeedsManualResume(false)
       video.play().catch(() => {})
       if (freezeTimerRef.current) {
         window.clearTimeout(freezeTimerRef.current)
@@ -352,6 +367,7 @@ export default function CameraViewfinder({
     video.play().catch(() => {})
 
     return () => {
+      videoTrack?.removeEventListener?.('ended', handleTrackEnded)
       video.removeEventListener('loadedmetadata', handleReady)
       video.removeEventListener('loadeddata', handleReady)
       video.removeEventListener('canplay', handleReady)
@@ -389,6 +405,9 @@ export default function CameraViewfinder({
       if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current)
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
       if (freezeTimerRef.current) window.clearTimeout(freezeTimerRef.current)
+      if (resumeCheckTimerRef.current) {
+        window.clearTimeout(resumeCheckTimerRef.current)
+      }
       if (countdownIntervalRef.current) {
         window.clearInterval(countdownIntervalRef.current)
       }
@@ -401,12 +420,31 @@ export default function CameraViewfinder({
 
   const hasApiAuth = hasUsableApiAuth(apiConfig)
 
-  // 监听离开浏览器 / 切后台 / 锁屏：立刻掐断后台语音与倒计时，并暂停端侧推理与自动诊断
+  const attemptCameraResume = useCallback(async () => {
+    if (!onResumeCamera || resumingCameraRef.current) return
+    resumingCameraRef.current = true
+    try {
+      await onResumeCamera()
+      trackEndedRef.current = false
+      setNeedsManualResume(false)
+    } catch {
+      // 极少数 iOS 锁屏后需用户主动点击一次手势才能重新打开相机
+      setNeedsManualResume(true)
+    } finally {
+      resumingCameraRef.current = false
+    }
+  }, [onResumeCamera])
+
+  // 监听离开浏览器 / 切后台 / 锁屏：离开瞬间掐断语音与倒计时，切回前台自动恢复黑屏摄像头流
   useEffect(() => {
     const handleEnterBackground = () => {
       setIsPageHidden(true)
       stopDirectorSpeech()
       setIsSpeaking(false)
+      if (resumeCheckTimerRef.current) {
+        window.clearTimeout(resumeCheckTimerRef.current)
+        resumeCheckTimerRef.current = null
+      }
       if (countdownIntervalRef.current) {
         window.clearInterval(countdownIntervalRef.current)
         countdownIntervalRef.current = null
@@ -414,30 +452,66 @@ export default function CameraViewfinder({
       setCountdownLeft(null)
     }
 
+    const handleReturnForeground = () => {
+      if (document.hidden || document.visibilityState !== 'visible') return
+      setIsPageHidden(false)
+
+      const video = videoRef.current
+      if (video) {
+        video.play().catch(() => {})
+      }
+
+      // 延迟 180ms 检查系统是否已终止或静音旧摄像头流，若断流则自动重新拉起
+      if (resumeCheckTimerRef.current) {
+        window.clearTimeout(resumeCheckTimerRef.current)
+      }
+      resumeCheckTimerRef.current = window.setTimeout(async () => {
+        resumeCheckTimerRef.current = null
+        if (document.hidden) return
+
+        const liveVideo = videoRef.current
+        const currentTrack = stream?.getVideoTracks?.()?.[0]
+        const trackUnhealthy =
+          trackEndedRef.current ||
+          !currentTrack ||
+          currentTrack.readyState !== 'live' ||
+          currentTrack.muted
+
+        if (trackUnhealthy) {
+          await attemptCameraResume()
+          return
+        }
+
+        if (liveVideo && (liveVideo.paused || liveVideo.readyState < 2)) {
+          try {
+            await liveVideo.play()
+          } catch {
+            await attemptCameraResume()
+          }
+        }
+      }, 180)
+    }
+
     const handleVisibilityChange = () => {
       if (document.hidden || document.visibilityState !== 'visible') {
         handleEnterBackground()
       } else {
-        setIsPageHidden(false)
-      }
-    }
-
-    const handlePageShow = () => {
-      if (!document.hidden) {
-        setIsPageHidden(false)
+        handleReturnForeground()
       }
     }
 
     document.addEventListener('visibilitychange', handleVisibilityChange)
     window.addEventListener('pagehide', handleEnterBackground)
-    window.addEventListener('pageshow', handlePageShow)
+    window.addEventListener('pageshow', handleReturnForeground)
+    window.addEventListener('focus', handleReturnForeground)
 
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       window.removeEventListener('pagehide', handleEnterBackground)
-      window.removeEventListener('pageshow', handlePageShow)
+      window.removeEventListener('pageshow', handleReturnForeground)
+      window.removeEventListener('focus', handleReturnForeground)
     }
-  }, [])
+  }, [stream, attemptCameraResume])
 
   // Stage 2 升级：端侧零延迟视觉预检（像素光影 + 自托管 MediaPipe 33 点人体关键点）
   const { poseEngineStatus, edgeWarning, buildTelemetryForGLM } = useEdgeVision({
@@ -1488,6 +1562,22 @@ export default function CameraViewfinder({
         mirrored={poseMirrored}
         aspectMode={aspectMode}
       />
+
+      {/* 切回前台若系统限制自动重连，提供一键恢复预览兜底按钮 */}
+      {needsManualResume && (
+        <div className="fixed inset-0 z-[28] flex flex-col items-center justify-center bg-black/75 px-6 text-center backdrop-blur-sm">
+          <p className="mb-3 text-sm font-medium text-zinc-200">
+            相机在切出浏览器后已由系统暂停
+          </p>
+          <button
+            type="button"
+            onClick={attemptCameraResume}
+            className="rounded-full bg-white px-6 py-3 text-sm font-semibold text-zinc-950 shadow-lg active:scale-95"
+          >
+            点击恢复相机画面
+          </button>
+        </div>
+      )}
 
       {/* 倒计时快门居中大号读秒遮罩 */}
       {countdownLeft !== null && (

@@ -4,6 +4,7 @@ import {
   useDirectorStateMachine,
 } from '../hooks/useDirectorStateMachine.js'
 import { useCameraZoom } from '../hooks/useCameraZoom.js'
+import { useCameraFocus } from '../hooks/useCameraFocus.js'
 import {
   captureCompressedFrame,
   getZoomedSourceRect,
@@ -65,6 +66,8 @@ export default function CameraViewfinder({
   const beforeShotRef = useRef(null)
   const digitalZoomRef = useRef(1)
   const ttsFallbackNotifiedRef = useRef(false)
+  const lastPinchEndRef = useRef(0)
+  const wasPinchingRef = useRef(false)
 
   const [isVideoReady, setIsVideoReady] = useState(false)
   const [isFlashing, setIsFlashing] = useState(false)
@@ -105,6 +108,32 @@ export default function CameraViewfinder({
   })
 
   digitalZoomRef.current = digitalZoom
+
+  // 记录双指捏合刚结束的时间，防止抬手瞬间误触发点击对焦
+  useEffect(() => {
+    if (wasPinchingRef.current && !isPinching) {
+      lastPinchEndRef.current = Date.now()
+    }
+    wasPinchingRef.current = isPinching
+  }, [isPinching])
+
+  // 相机持续自动对焦（AF-C）+ 点击取景器区域定点对焦
+  const { focusIndicator, triggerTapFocus } = useCameraFocus({
+    stream,
+    containerRef: viewfinderRef,
+    videoRef,
+    digitalZoom,
+    onUnsupportedTapFocus: () => {
+      showToast('当前浏览器仅支持系统自动对焦')
+    },
+  })
+
+  const handleViewfinderTap = (e) => {
+    if (isSettingsOpen || isComparisonOpen || isPinching) return
+    if (Date.now() - lastPinchEndRef.current < 350) return
+    if (e.target !== videoRef.current) return
+    triggerTapFocus(e.clientX, e.clientY)
+  }
 
   const showToast = useCallback((message) => {
     setToastMessage(message)
@@ -598,12 +627,13 @@ export default function CameraViewfinder({
       ref={viewfinderRef}
       className="fixed inset-0 h-[100dvh] w-screen overflow-hidden bg-black select-none touch-none"
     >
-      {/* 底层：全屏后置摄像头实时取景（支持数字变焦平滑缩放） */}
+      {/* 底层：全屏后置摄像头实时取景（支持数字变焦平滑缩放 + 点击区域对焦） */}
       <video
         ref={videoRef}
         autoPlay
         playsInline
         muted
+        onClick={handleViewfinderTap}
         className={`h-full w-full origin-center object-cover will-change-transform ${
           isPinching ? '' : 'transition-transform duration-150'
         }`}
@@ -611,6 +641,33 @@ export default function CameraViewfinder({
           transform: digitalZoom > 1 ? `scale(${digitalZoom})` : undefined,
         }}
       />
+
+      {/* 点击对焦动态黄色方形对焦框 */}
+      {focusIndicator && (
+        <div
+          key={focusIndicator.id}
+          aria-hidden="true"
+          className="animate-focus-reticle pointer-events-none fixed z-[15] h-[72px] w-[72px]"
+          style={{
+            left: `${focusIndicator.x}px`,
+            top: `${focusIndicator.y}px`,
+          }}
+        >
+          <div
+            className={`relative h-full w-full rounded-sm border-[1.8px] transition-opacity duration-300 ${
+              focusIndicator.locked
+                ? 'border-amber-300 shadow-[0_0_12px_rgba(252,211,77,0.45)]'
+                : 'border-amber-200/90'
+            }`}
+          >
+            {/* 四边中点经典对焦刻度 */}
+            <span className="absolute left-1/2 top-0 h-2 w-[1.5px] -translate-x-1/2 bg-amber-300" />
+            <span className="absolute bottom-0 left-1/2 h-2 w-[1.5px] -translate-x-1/2 bg-amber-300" />
+            <span className="absolute left-0 top-1/2 h-[1.5px] w-2 -translate-y-1/2 bg-amber-300" />
+            <span className="absolute right-0 top-1/2 h-[1.5px] w-2 -translate-y-1/2 bg-amber-300" />
+          </div>
+        </div>
+      )}
 
       {/* 隐藏离屏 Canvas，用于截取高清原图 */}
       <canvas ref={canvasRef} className="hidden" />

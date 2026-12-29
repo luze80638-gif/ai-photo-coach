@@ -1,0 +1,254 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+/**
+ * 相机自动对焦（AF-C）与点击区域对焦（Tap-to-Focus）Hook
+ * - 镜头开启或切换时，自动启用硬件连续自动对焦（focusMode: 'continuous'）与连续测光
+ * - 点击取景画面时，精确换算点击坐标（同步扣减 object-cover 裁剪与 digitalZoom 缩放），
+ *   下发 pointsOfInterest + single-shot 触发硬件定点对焦，2.5 秒后平滑恢复持续自动对焦
+ * - 对 iOS Safari 等暂未向网页开放 focusMode / pointsOfInterest 的浏览器优雅降级，不报错不黑屏
+ */
+
+function clamp(val, min, max) {
+  return Math.min(max, Math.max(min, val))
+}
+
+/**
+ * 将屏幕点击坐标 (clientX, clientY) 精确映射为视频传感器的归一化坐标 [0, 1]
+ */
+function mapClientPointToVideoNormalized(
+  clientX,
+  clientY,
+  containerEl,
+  videoEl,
+  digitalZoom = 1,
+) {
+  if (!containerEl) return { x: 0.5, y: 0.5 }
+  const rect = containerEl.getBoundingClientRect()
+  if (!rect.width || !rect.height) return { x: 0.5, y: 0.5 }
+
+  // 1. 视口内归一化坐标
+  const vx = (clientX - rect.left) / rect.width
+  const vy = (clientY - rect.top) / rect.height
+
+  // 2. 反向抵消中心数字缩放（digitalZoom）
+  const safeZoom = Math.max(1, Number(digitalZoom) || 1)
+  const ux = 0.5 + (vx - 0.5) / safeZoom
+  const uy = 0.5 + (vy - 0.5) / safeZoom
+
+  // 3. 反向抵消 object-cover 裁切偏移
+  const videoW = videoEl?.videoWidth || 0
+  const videoH = videoEl?.videoHeight || 0
+
+  let normX = ux
+  let normY = uy
+
+  if (videoW > 0 && videoH > 0) {
+    const videoAspect = videoW / videoH
+    const boxAspect = rect.width / rect.height
+
+    if (videoAspect > boxAspect) {
+      const visibleFracX = boxAspect / videoAspect
+      normX = (1 - visibleFracX) / 2 + ux * visibleFracX
+    } else if (boxAspect > videoAspect) {
+      const visibleFracY = videoAspect / boxAspect
+      normY = (1 - visibleFracY) / 2 + uy * visibleFracY
+    }
+  }
+
+  return {
+    x: Number(clamp(normX, 0.02, 0.98).toFixed(4)),
+    y: Number(clamp(normY, 0.02, 0.98).toFixed(4)),
+  }
+}
+
+export function useCameraFocus({
+  stream,
+  containerRef,
+  videoRef,
+  digitalZoom = 1,
+  onUnsupportedTapFocus,
+}) {
+  const [focusCapabilities, setFocusCapabilities] = useState({
+    supportsContinuous: false,
+    supportsSingleShot: false,
+    supportsPointsOfInterest: false,
+    supportsContinuousExposure: false,
+  })
+  const [focusIndicator, setFocusIndicator] = useState(null)
+
+  const capsRef = useRef(focusCapabilities)
+  const digitalZoomRef = useRef(digitalZoom)
+  const hideTimerRef = useRef(null)
+  const resumeContinuousTimerRef = useRef(null)
+  const unsupportedNotifiedRef = useRef(false)
+
+  capsRef.current = focusCapabilities
+  digitalZoomRef.current = digitalZoom
+
+  const clearTimers = useCallback(() => {
+    if (hideTimerRef.current) {
+      window.clearTimeout(hideTimerRef.current)
+      hideTimerRef.current = null
+    }
+    if (resumeContinuousTimerRef.current) {
+      window.clearTimeout(resumeContinuousTimerRef.current)
+      resumeContinuousTimerRef.current = null
+    }
+  }, [])
+
+  // 镜头打开或切换时：探测对焦能力并主动开启连续自动对焦（AF-C）
+  useEffect(() => {
+    clearTimers()
+    setFocusIndicator(null)
+
+    const track = stream?.getVideoTracks?.()?.[0]
+    if (!track || typeof track.getCapabilities !== 'function') {
+      setFocusCapabilities({
+        supportsContinuous: false,
+        supportsSingleShot: false,
+        supportsPointsOfInterest: false,
+        supportsContinuousExposure: false,
+      })
+      return
+    }
+
+    let nextCaps = {
+      supportsContinuous: false,
+      supportsSingleShot: false,
+      supportsPointsOfInterest: false,
+      supportsContinuousExposure: false,
+    }
+
+    try {
+      const caps = track.getCapabilities() || {}
+      const focusModes = Array.isArray(caps.focusMode) ? caps.focusMode : []
+      const exposureModes = Array.isArray(caps.exposureMode) ? caps.exposureMode : []
+
+      nextCaps = {
+        supportsContinuous: focusModes.includes('continuous'),
+        supportsSingleShot: focusModes.includes('single-shot'),
+        supportsPointsOfInterest: 'pointsOfInterest' in caps,
+        supportsContinuousExposure: exposureModes.includes('continuous'),
+      }
+      setFocusCapabilities(nextCaps)
+
+      // 主动激活硬件连续自动对焦与连续测光
+      const initAdvanced = {}
+      if (nextCaps.supportsContinuous) {
+        initAdvanced.focusMode = 'continuous'
+      }
+      if (nextCaps.supportsContinuousExposure) {
+        initAdvanced.exposureMode = 'continuous'
+      }
+      if (Object.keys(initAdvanced).length > 0 && typeof track.applyConstraints === 'function') {
+        track.applyConstraints({ advanced: [initAdvanced] }).catch(() => {})
+      }
+    } catch {
+      setFocusCapabilities(nextCaps)
+    }
+
+    return () => {
+      clearTimers()
+    }
+  }, [stream, clearTimers])
+
+  // 点击取景器区域触发定点对焦
+  const triggerTapFocus = useCallback(
+    async (clientX, clientY) => {
+      const containerEl = containerRef?.current
+      const videoEl = videoRef?.current
+      const track = stream?.getVideoTracks?.()?.[0]
+
+      const point = mapClientPointToVideoNormalized(
+        clientX,
+        clientY,
+        containerEl,
+        videoEl,
+        digitalZoomRef.current,
+      )
+
+      const indicatorId = Date.now()
+      setFocusIndicator({
+        id: indicatorId,
+        x: clientX,
+        y: clientY,
+        locked: false,
+      })
+
+      if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current)
+      if (resumeContinuousTimerRef.current) {
+        window.clearTimeout(resumeContinuousTimerRef.current)
+      }
+
+      const caps = capsRef.current
+      let hardwareFocused = false
+
+      if (track && typeof track.applyConstraints === 'function') {
+        // 1. 优先尝试带坐标 pointsOfInterest 的硬件定点对焦
+        if (caps.supportsPointsOfInterest || caps.supportsSingleShot || caps.supportsContinuous) {
+          try {
+            const targetConstraint = {
+              pointsOfInterest: [{ x: point.x, y: point.y }],
+            }
+            if (caps.supportsSingleShot) {
+              targetConstraint.focusMode = 'single-shot'
+            } else if (caps.supportsContinuous) {
+              targetConstraint.focusMode = 'continuous'
+            }
+            await track.applyConstraints({ advanced: [targetConstraint] })
+            hardwareFocused = true
+          } catch {
+            // 2. 部分机型拒绝 pointsOfInterest，降级为触发一次 single-shot 重新对焦
+            if (caps.supportsSingleShot || caps.supportsContinuous) {
+              try {
+                await track.applyConstraints({
+                  advanced: [
+                    { focusMode: caps.supportsSingleShot ? 'single-shot' : 'continuous' },
+                  ],
+                })
+                hardwareFocused = true
+              } catch {
+                hardwareFocused = false
+              }
+            }
+          }
+        }
+      }
+
+      if (!hardwareFocused && !unsupportedNotifiedRef.current) {
+        unsupportedNotifiedRef.current = true
+        onUnsupportedTapFocus?.()
+      }
+
+      // 标记对焦锁定视觉反馈
+      window.setTimeout(() => {
+        setFocusIndicator((prev) =>
+          prev && prev.id === indicatorId ? { ...prev, locked: true } : prev,
+        )
+      }, 220)
+
+      // 1.35 秒后柔和隐藏黄色对焦框
+      hideTimerRef.current = window.setTimeout(() => {
+        setFocusIndicator((prev) => (prev && prev.id === indicatorId ? null : prev))
+      }, 1350)
+
+      // 若刚切成了 single-shot 定点对焦，2.5 秒后平滑恢复持续自动对焦（AF-C）
+      if (hardwareFocused && caps.supportsContinuous && caps.supportsSingleShot && track) {
+        resumeContinuousTimerRef.current = window.setTimeout(() => {
+          const restoreConstraint = { focusMode: 'continuous' }
+          if (caps.supportsContinuousExposure) {
+            restoreConstraint.exposureMode = 'continuous'
+          }
+          track.applyConstraints({ advanced: [restoreConstraint] }).catch(() => {})
+        }, 2500)
+      }
+    },
+    [stream, containerRef, videoRef, onUnsupportedTapFocus],
+  )
+
+  return {
+    focusIndicator,
+    focusCapabilities,
+    triggerTapFocus,
+  }
+}

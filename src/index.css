@@ -15,3 +15,18 @@
     -webkit-touch-callout: none;
   }
 }
+
+@keyframes focus-reticle-in {
+  0% {
+    opacity: 0.45;
+    transform: translate(-50%, -50%) scale(1.38);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+.animate-focus-reticle {
+  animation: focus-reticle-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}

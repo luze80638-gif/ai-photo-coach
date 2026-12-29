@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   DIRECTOR_STATES,
   useDirectorStateMachine,
@@ -38,8 +38,21 @@ import {
 } from '../utils/comparisonCollage.js'
 import ArTargetBox from './ArTargetBox.jsx'
 import ComparisonModal from './ComparisonModal.jsx'
+import FilterPickerBar from './FilterPickerBar.jsx'
+import FilterStudioSheet from './FilterStudioSheet.jsx'
 import PoseTemplateOverlay from './PoseTemplateOverlay.jsx'
 import PosePickerBar from './PosePickerBar.jsx'
+import {
+  BUILTIN_FILTERS,
+  buildCssFilterString,
+  isFilterActive,
+  loadActiveFilterId,
+  loadCustomFilters,
+  loadFilterIntensity,
+  saveActiveFilterId,
+  saveCustomFilters,
+  saveFilterIntensity,
+} from '../constants/filters.js'
 import {
   getPoseTemplateById,
   loadPoseMirrored,
@@ -86,6 +99,8 @@ function triggerDownload(url, filename, shouldRevoke = false) {
   }
 }
 
+const MAX_CAPTURED_PHOTOS = 8
+
 export default function CameraViewfinder({
   stream,
   gyroPermission,
@@ -116,6 +131,9 @@ export default function CameraViewfinder({
   const digitalZoomRef = useRef(1)
   const aspectModeRef = useRef('full')
   const softwareBrightnessRef = useRef(1)
+  const activeFilterRef = useRef(BUILTIN_FILTERS[0])
+  const filterIntensityRef = useRef(1)
+  const capturedPhotosRef = useRef([])
   const exposureDragRef = useRef({ active: false, pointerId: null, startY: 0, startBias: 0 })
   const ttsFallbackNotifiedRef = useRef(false)
   const lastPinchEndRef = useRef(0)
@@ -145,6 +163,16 @@ export default function CameraViewfinder({
   const [activePoseId, setActivePoseId] = useState(() => loadPoseTemplateId())
   const [poseMirrored, setPoseMirrored] = useState(() => loadPoseMirrored())
   const [isPosePickerOpen, setIsPosePickerOpen] = useState(false)
+
+  // v1.8.0：实时人像滤镜 + 自定义调色工坊 + 拍后无损底片相册
+  const [customFilters, setCustomFilters] = useState(() => loadCustomFilters())
+  const [activeFilterId, setActiveFilterId] = useState(() => loadActiveFilterId())
+  const [filterIntensity, setFilterIntensity] = useState(() => loadFilterIntensity())
+  const [isFilterPickerOpen, setIsFilterPickerOpen] = useState(false)
+  const [isFilterStudioOpen, setIsFilterStudioOpen] = useState(false)
+  const [editingCustomFilter, setEditingCustomFilter] = useState(null)
+  const [studioDraftFilter, setStudioDraftFilter] = useState(null)
+  const [capturedPhotos, setCapturedPhotos] = useState([])
   const [ttsFallbackActive, setTtsFallbackActive] = useState(false)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [voiceEnabled, setVoiceEnabled] = useState(true)
@@ -162,9 +190,23 @@ export default function CameraViewfinder({
 
   const isFrontCamera = facingMode === 'user'
 
+  const allFilters = useMemo(
+    () => [...BUILTIN_FILTERS, ...customFilters],
+    [customFilters],
+  )
+  const activeFilter = useMemo(
+    () => allFilters.find((f) => f.id === activeFilterId) || BUILTIN_FILTERS[0],
+    [allFilters, activeFilterId],
+  )
+  const effectiveFilter = studioDraftFilter || activeFilter
+  const effectiveFilterIntensity = studioDraftFilter ? 1 : filterIntensity
+
   beforeShotRef.current = beforeShot
   aspectModeRef.current = aspectMode
   isFrontCameraRef.current = isFrontCamera
+  activeFilterRef.current = effectiveFilter
+  filterIntensityRef.current = effectiveFilterIntensity
+  capturedPhotosRef.current = capturedPhotos
 
   const showToast = useCallback((message) => {
     setToastMessage(message)
@@ -181,6 +223,8 @@ export default function CameraViewfinder({
       quality: 0.72,
       digitalZoom: digitalZoomRef.current,
       mirrorHorizontal: isFrontCameraRef.current,
+      filterDef: activeFilterRef.current,
+      filterIntensity: filterIntensityRef.current,
     })
     if (snap) {
       setFreezeFrameUrl(snap)
@@ -230,7 +274,7 @@ export default function CameraViewfinder({
   } = useCameraZoom({
     stream,
     containerRef: viewfinderRef,
-    disabled: isSettingsOpen || isComparisonOpen,
+    disabled: isSettingsOpen || isComparisonOpen || isFilterStudioOpen,
     isFrontCamera,
     cameras,
     activeDeviceId,
@@ -282,7 +326,19 @@ export default function CameraViewfinder({
       setIsPosePickerOpen(false)
       return
     }
-    if (isSettingsOpen || isComparisonOpen || isPinching || isDraggingExposure) return
+    if (isFilterPickerOpen) {
+      setIsFilterPickerOpen(false)
+      return
+    }
+    if (
+      isSettingsOpen ||
+      isComparisonOpen ||
+      isFilterStudioOpen ||
+      isPinching ||
+      isDraggingExposure
+    ) {
+      return
+    }
     if (Date.now() - lastPinchEndRef.current < 350) return
     if (e.target !== videoRef.current) return
     triggerTapFocus(e.clientX, e.clientY)
@@ -422,6 +478,11 @@ export default function CameraViewfinder({
       if (countdownIntervalRef.current) {
         window.clearInterval(countdownIntervalRef.current)
       }
+      capturedPhotosRef.current.forEach((p) => {
+        if (p.isObjectUrl && p.rawUrl) {
+          URL.revokeObjectURL(p.rawUrl)
+        }
+      })
       stopDirectorSpeech()
     }
   }, [])
@@ -531,6 +592,7 @@ export default function CameraViewfinder({
       isPageHidden ||
       isSettingsOpen ||
       isComparisonOpen ||
+      isFilterStudioOpen ||
       countdownLeft !== null ||
       isSwitchingCamera,
     isFrontCamera,
@@ -557,6 +619,7 @@ export default function CameraViewfinder({
       isPageHidden ||
       isSettingsOpen ||
       isComparisonOpen ||
+      isFilterStudioOpen ||
       countdownLeft !== null ||
       !hasApiAuth,
     autoEnabled: autoMode,
@@ -790,6 +853,75 @@ export default function CameraViewfinder({
     })
   }
 
+  const handleSelectFilter = (filterId) => {
+    const saved = saveActiveFilterId(filterId)
+    setActiveFilterId(saved)
+    const found = allFilters.find((f) => f.id === saved)
+    showToast(
+      found && found.id !== 'original'
+        ? `已切换滤镜：${found.name}`
+        : '已恢复原图',
+    )
+  }
+
+  const handleChangeFilterIntensity = (nextVal) => {
+    const saved = saveFilterIntensity(nextVal)
+    setFilterIntensity(saved)
+  }
+
+  const handleOpenNewFilterStudio = () => {
+    setIsPosePickerOpen(false)
+    setIsFilterPickerOpen(false)
+    setEditingCustomFilter(null)
+    setIsFilterStudioOpen(true)
+  }
+
+  const handleEditCustomFilter = (customFilter) => {
+    setIsPosePickerOpen(false)
+    setIsFilterPickerOpen(false)
+    setEditingCustomFilter(customFilter)
+    setIsFilterStudioOpen(true)
+  }
+
+  const handleSaveCustomFilter = (savedFilter) => {
+    setCustomFilters((prev) => {
+      const exists = prev.some((f) => f.id === savedFilter.id)
+      const nextList = exists
+        ? prev.map((f) => (f.id === savedFilter.id ? savedFilter : f))
+        : [...prev, savedFilter]
+      return saveCustomFilters(nextList)
+    })
+    const savedId = saveActiveFilterId(savedFilter.id)
+    setActiveFilterId(savedId)
+    const fullIntensity = saveFilterIntensity(1)
+    setFilterIntensity(fullIntensity)
+    showToast(`已保存并应用滤镜：${savedFilter.name}`)
+  }
+
+  const handleDeleteCustomFilter = (filterId) => {
+    setCustomFilters((prev) =>
+      saveCustomFilters(prev.filter((f) => f.id !== filterId)),
+    )
+    if (activeFilterId === filterId) {
+      const fallbackId = saveActiveFilterId('original')
+      setActiveFilterId(fallbackId)
+    }
+    showToast('已删除自定义滤镜')
+  }
+
+  const handleDownloadEditedPhoto = (dataUrl, filterName = '原图') => {
+    if (!dataUrl) return
+    const safeTag = String(filterName)
+      .replace(/[^\u4e00-\u9fa5a-zA-Z0-9_-]/g, '')
+      .slice(0, 12)
+    triggerDownload(
+      dataUrl,
+      `ai-photo-${safeTag || 'edit'}-${formatTimestampPart()}.jpg`,
+      false,
+    )
+    showToast(`已开始下载（${filterName}）`)
+  }
+
   const cancelCountdown = useCallback(() => {
     if (countdownIntervalRef.current) {
       window.clearInterval(countdownIntervalRef.current)
@@ -926,6 +1058,8 @@ export default function CameraViewfinder({
     }, 160)
 
     const filename = `ai-photo-${formatTimestampPart()}.jpg`
+    const usedFilter = activeFilterRef.current
+    const usedIntensity = filterIntensityRef.current
 
     // 先同步截取一份对比图所需的“调整后”快照，避免后续异步硬件拍照时画面晃动
     const afterImageUrl = captureSnapshotDataUrl(video, {
@@ -935,10 +1069,12 @@ export default function CameraViewfinder({
       aspectMode: aspectModeRef.current,
       softwareBrightness: softwareBrightnessRef.current,
       mirrorHorizontal: isFrontCameraRef.current,
+      filterDef: usedFilter,
+      filterIntensity: usedIntensity,
     })
 
     try {
-      // 1. 高清拍照管线（支持 ImageCapture 的设备走原生硬件拍照，否则走 1080p 高清 Canvas）
+      // 1. 高清拍照管线（同时生成滤镜成片与无损原始底片，支持拍后无损换滤镜）
       const photo = await captureHighResPhoto({
         video,
         stream,
@@ -946,6 +1082,8 @@ export default function CameraViewfinder({
         aspectMode: aspectModeRef.current,
         softwareBrightness: softwareBrightnessRef.current,
         mirrorHorizontal: isFrontCameraRef.current,
+        filterDef: usedFilter,
+        filterIntensity: usedIntensity,
       })
 
       if (photo.blob) {
@@ -953,6 +1091,34 @@ export default function CameraViewfinder({
         triggerDownload(objectUrl, filename, true)
       } else if (photo.dataUrl) {
         triggerDownload(photo.dataUrl, filename, false)
+      }
+
+      // 存入最近 8 张无损原始底片供「拍后换滤镜」随时无损调色
+      const rawUrl = photo.rawBlob
+        ? URL.createObjectURL(photo.rawBlob)
+        : photo.rawDataUrl
+      if (rawUrl) {
+        const newPhotoRecord = {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          rawUrl,
+          isObjectUrl: Boolean(photo.rawBlob),
+          initialFilterId: usedFilter?.id || 'original',
+          initialIntensity: usedIntensity,
+          createdAt: Date.now(),
+        }
+        setCapturedPhotos((prev) => {
+          const next = [newPhotoRecord, ...prev]
+          if (next.length > MAX_CAPTURED_PHOTOS) {
+            const evicted = next.slice(MAX_CAPTURED_PHOTOS)
+            evicted.forEach((item) => {
+              if (item.isObjectUrl && item.rawUrl) {
+                URL.revokeObjectURL(item.rawUrl)
+              }
+            })
+            return next.slice(0, MAX_CAPTURED_PHOTOS)
+          }
+          return next
+        })
       }
 
       const hdTag = photo.sourceType === 'hardware' ? '原生高清' : '高清'
@@ -1125,7 +1291,20 @@ export default function CameraViewfinder({
   })()
 
   const latestThumbUrl =
-    comparisonRecords[0]?.collageUrl || beforeShot?.imageUrl || null
+    capturedPhotos[0]?.rawUrl ||
+    comparisonRecords[0]?.collageUrl ||
+    beforeShot?.imageUrl ||
+    null
+
+  const videoCssFilter = buildCssFilterString(
+    effectiveFilter,
+    effectiveFilterIntensity,
+    softwareBrightness,
+  )
+  const showLiveFilterOverlays = isFilterActive(
+    effectiveFilter,
+    effectiveFilterIntensity,
+  )
 
   // 字幕显示策略：默认仅在静音或缺少语音包时显示，也可在设置中自定义为“始终关闭”或“始终显示”
   const shouldShowCaption = Boolean(
@@ -1140,7 +1319,7 @@ export default function CameraViewfinder({
       ref={viewfinderRef}
       className="fixed inset-0 h-[100dvh] w-screen overflow-hidden bg-black select-none touch-none"
     >
-      {/* 底层：全屏实时取景（前置自拍自动水平镜像，支持变焦、曝光亮度预览与点击对焦） */}
+      {/* 底层：全屏实时取景（前置自拍自动水平镜像，支持变焦、曝光亮度、实时人像滤镜预览与点击对焦） */}
       <video
         ref={videoRef}
         autoPlay
@@ -1156,12 +1335,33 @@ export default function CameraViewfinder({
             : digitalZoom > 1
               ? `scale(${digitalZoom})`
               : undefined,
-          filter:
-            softwareBrightness !== 1
-              ? `brightness(${softwareBrightness})`
-              : undefined,
+          filter: videoCssFilter === 'none' ? undefined : videoCssFilter,
         }}
       />
+
+      {/* 实时人像滤镜氛围叠色与电影暗角层（与高清成片渲染 100% 同步） */}
+      {showLiveFilterOverlays && effectiveFilter.tint && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-[4]"
+          style={{
+            backgroundColor: effectiveFilter.tint.color,
+            mixBlendMode: effectiveFilter.tint.blend || 'soft-light',
+            opacity: effectiveFilterIntensity,
+          }}
+        />
+      )}
+      {showLiveFilterOverlays && effectiveFilter.vignette > 0 && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-[4]"
+          style={{
+            background: `radial-gradient(circle at center, rgba(0,0,0,0) 38%, rgba(0,0,0,${(
+              effectiveFilter.vignette * effectiveFilterIntensity
+            ).toFixed(3)}) 100%)`,
+          }}
+        />
+      )}
 
       {/* 切换物理镜头时的上一帧柔和过渡遮罩（防止切流瞬间黑屏闪烁） */}
       {freezeFrameUrl && (
@@ -1507,7 +1707,11 @@ export default function CameraViewfinder({
 
           <button
             type="button"
-            onClick={() => setIsPosePickerOpen((prev) => !prev)}
+            onClick={() => {
+              setIsFilterPickerOpen(false)
+              setIsFilterStudioOpen(false)
+              setIsPosePickerOpen((prev) => !prev)
+            }}
             aria-label="选择人像 Pose 摆姿线框模板"
             className={`pointer-events-auto flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium backdrop-blur-md transition active:scale-90 ${
               activePoseTemplate || isPosePickerOpen
@@ -1531,6 +1735,37 @@ export default function CameraViewfinder({
               <path d="M12 13l3 7" />
             </svg>
             <span>{activePoseTemplate ? activePoseTemplate.name : '姿势'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setIsPosePickerOpen(false)
+              setIsFilterStudioOpen(false)
+              setIsFilterPickerOpen((prev) => !prev)
+            }}
+            aria-label="选择人像滤镜或自定义调色"
+            className={`pointer-events-auto flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium backdrop-blur-md transition active:scale-90 ${
+              activeFilter.id !== 'original' || isFilterPickerOpen || isFilterStudioOpen
+                ? 'border-amber-300/55 bg-amber-400/20 text-amber-200'
+                : 'border-white/15 bg-black/45 text-zinc-300'
+            }`}
+          >
+            <svg
+              className="h-3.5 w-3.5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <circle cx="9.5" cy="9.5" r="5" />
+              <circle cx="15" cy="14.5" r="5" />
+            </svg>
+            <span>
+              {activeFilter.id !== 'original' ? activeFilter.name : '滤镜'}
+            </span>
           </button>
 
           {Math.abs(exposureBias) >= 0.1 && (
@@ -1672,14 +1907,39 @@ export default function CameraViewfinder({
         </div>
       )}
 
-      {/* 底部交互条：打开摆姿选择条时展示 PosePickerBar，否则展示 iPhone 变焦刻度盘 */}
-      {isPosePickerOpen ? (
+      {/* 底部交互条：自定义调色工坊 / 摆姿选择条 / 滤镜选择条 / iPhone 变焦刻度盘（互斥不重叠） */}
+      {isFilterStudioOpen ? (
+        <FilterStudioSheet
+          initialBaseFilter={activeFilter}
+          editingCustomFilter={editingCustomFilter}
+          nextDefaultIndex={customFilters.length + 1}
+          onDraftChange={setStudioDraftFilter}
+          onSaveFilter={handleSaveCustomFilter}
+          onDeleteFilter={handleDeleteCustomFilter}
+          onClose={() => {
+            setIsFilterStudioOpen(false)
+            setEditingCustomFilter(null)
+            setStudioDraftFilter(null)
+          }}
+        />
+      ) : isPosePickerOpen ? (
         <PosePickerBar
           activePoseId={activePoseId}
           mirrored={poseMirrored}
           onSelectPose={handleSelectPose}
           onToggleMirror={handleTogglePoseMirror}
           onClose={() => setIsPosePickerOpen(false)}
+        />
+      ) : isFilterPickerOpen ? (
+        <FilterPickerBar
+          filters={allFilters}
+          activeFilterId={activeFilter.id}
+          intensity={filterIntensity}
+          onSelectFilter={handleSelectFilter}
+          onChangeIntensity={handleChangeFilterIntensity}
+          onOpenStudio={handleOpenNewFilterStudio}
+          onEditCustomFilter={handleEditCustomFilter}
+          onClose={() => setIsFilterPickerOpen(false)}
         />
       ) : (
         <ZoomControl
@@ -1723,7 +1983,11 @@ export default function CameraViewfinder({
             )}
 
             <span className="absolute inset-x-0 bottom-0 bg-black/65 py-[1px] text-center text-[9px] font-medium text-white">
-              {comparisonRecords.length > 0 ? `对比 ${comparisonRecords.length}` : '对比'}
+              {capturedPhotos.length > 0
+                ? `相册 ${capturedPhotos.length}`
+                : comparisonRecords.length > 0
+                  ? `对比 ${comparisonRecords.length}`
+                  : '相册'}
             </span>
           </button>
         </div>
@@ -1796,13 +2060,16 @@ export default function CameraViewfinder({
         />
       )}
 
-      {/* 拍前 / 拍后对比相册弹窗 */}
+      {/* 相册 & 拍后换滤镜 / 拍前拍后对比弹窗 */}
       {isComparisonOpen && (
         <ComparisonModal
           records={comparisonRecords}
+          capturedPhotos={capturedPhotos}
+          filters={allFilters}
           beforeShot={beforeShot}
           onResetBaseline={handleResetBaseline}
           onDownloadCollage={handleDownloadCollage}
+          onDownloadEditedPhoto={handleDownloadEditedPhoto}
           onClose={() => setIsComparisonOpen(false)}
         />
       )}

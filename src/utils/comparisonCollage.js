@@ -1,4 +1,9 @@
 import { computeCroppedSourceRect } from './aspectRatio.js'
+import {
+  applyFilterOverlaysToCanvas,
+  buildCssFilterString,
+  isFilterActive,
+} from '../constants/filters.js'
 
 /**
  * 拍前 / 拍后左右拼接对比图生成工具（Stage 3）
@@ -76,6 +81,8 @@ export function captureSnapshotDataUrl(
     aspectMode = 'full',
     softwareBrightness = 1,
     mirrorHorizontal = false,
+    filterDef = null,
+    filterIntensity = 1,
   } = {},
 ) {
   if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
@@ -99,8 +106,13 @@ export function captureSnapshotDataUrl(
   const ctx = canvas.getContext('2d')
   if (!ctx) return null
 
-  if (softwareBrightness !== 1 && 'filter' in ctx) {
-    ctx.filter = `brightness(${softwareBrightness})`
+  const combinedFilter = buildCssFilterString(
+    filterDef,
+    filterIntensity,
+    softwareBrightness,
+  )
+  if (combinedFilter !== 'none' && 'filter' in ctx) {
+    ctx.filter = combinedFilter
   }
 
   if (mirrorHorizontal) {
@@ -112,6 +124,14 @@ export function captureSnapshotDataUrl(
   } else {
     ctx.drawImage(video, sx, sy, sw, sh, 0, 0, w, h)
   }
+
+  if ('filter' in ctx) {
+    ctx.filter = 'none'
+  }
+  if (isFilterActive(filterDef, filterIntensity)) {
+    applyFilterOverlaysToCanvas(ctx, w, h, filterDef, filterIntensity)
+  }
+
   return canvas.toDataURL('image/jpeg', quality)
 }
 

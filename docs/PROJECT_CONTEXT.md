@@ -19,7 +19,8 @@
 ## 3. 核心目录结构
 - `functions/api/glm.js`：云端同源代理函数（保护 API Key + 消除移动端 CORS）
 - `public/mediapipe/`：自托管 MediaPipe WASM 运行时与 `pose_landmarker_lite.task`（配合 `public/_headers` 强缓存，国内免 Google CDN）
-- `src/constants/changelog.js`：统一版本号（当前 `v1.7.0`）与启动页更新公告/历史版本记录
+- `src/constants/changelog.js`：统一版本号（当前 `v1.8.0`）与启动页更新公告/历史版本记录
+- `src/constants/filters.js`：内置 7 款人像滤镜 + 自定义调色配方 `localStorage` 持久化 + 统一预览/Canvas/拍后重渲染引擎
 - `src/constants/poseTemplates.js`：6 款高频人像 Pose 矢量轮廓模板与左右镜像持久化
 - `src/App.jsx`：顶层权限启动流转、多摄像头流生命周期与切镜头调度
 - `src/components/LaunchScreen.jsx`：启动引导页（点击一次性解锁摄像头/陀螺仪/语音/全屏）
@@ -27,9 +28,10 @@
 - `src/components/ZoomControl.jsx`：iPhone 相机风格变焦组件（快捷圆钮 + 滑动展开 0.1x 刻度尺 + 松手自动收起）
 - `src/components/CompositionOverlay.jsx`：画幅遮罩（全屏/3:4/1:1）+ 4 档构图参考线（自动贴合画幅框）+ 中央 60/120fps 动态水平仪
 - `src/components/PoseTemplateOverlay.jsx` & `src/components/PosePickerBar.jsx`：半透明人像 Pose 线框叠层（支持左右翻转与画幅贴合）及底部横向模板选择条
+- `src/components/FilterPickerBar.jsx` & `src/components/FilterStudioSheet.jsx`：底部滤镜选择与强度条 + 半屏实时预览「自定义调色滤镜工坊」抽屉
 - `src/utils/aspectRatio.js`：画幅比例（全屏/3:4/1:1）与倒计时快门（关/3s/5s）持久化及裁切计算
 - `src/components/ArTargetBox.jsx`：大模型归一化坐标 `[x, y, w, h]` 圆角虚线对齐框（琥珀黄/翠绿）
-- `src/components/ComparisonModal.jsx`：拍前/拍后左右拼接对比相册（支持 iOS 长按存储到照片 & 一键下载）
+- `src/components/ComparisonModal.jsx`：双标签相册弹窗（「拍后无损换滤镜」基于最近 8 张无滤镜原始底片重新调色/按住看原图/保存 + 「拍前/拍后对比图」）
 - `src/components/SettingsModal.jsx`：模型设置 + 屏幕指令字幕 3 档偏好（`仅静音/无语音包` / `始终关闭` / `始终显示`）
 - `src/components/PortraitLockOverlay.jsx`：移动端横屏拦截提示遮罩（兜底 iOS Safari 不支持 JS 锁屏）
 - `src/components/InAppBrowserGuard.jsx`：微信/QQ/微博/抖音等内置浏览器拦截引导页
@@ -39,7 +41,7 @@
 - `src/hooks/useCameraExposure.js`：混合曝光补偿（硬件 `exposureCompensation` 优先 + 软件亮度预览与成片同步兜底）
 - `src/hooks/useEdgeVision.js`：端侧零延迟视觉预检（450ms 降频推理，结合像素光影与懒加载 MediaPipe 33 点骨骼）
 - `src/utils/edgeVisionAnalyzer.js`：像素级主体/背景亮度、逆光、拉普拉斯清晰度与 33 点人体骨骼解析及端云协同数据格式化
-- `src/utils/photoCapture.js`：高清拍照管线（支持 `ImageCapture.takePhoto()` 设备走原生硬件出图，其余设备走 1080p 高清 Canvas 裁切兜底）
+- `src/utils/photoCapture.js`：高清拍照管线（优先 `ImageCapture.takePhoto()` 原生硬件出图，双输出滤镜高清成片 + 无滤镜原始底片供拍后无损换滤镜）
 - `src/utils/permissions.js`：跨端硬件权限解锁、后置镜头角色归类（超广角/主摄/长焦）与流切换
 - `src/utils/frameCapture.js`：离屏 Canvas 长边 640px / JPEG 0.65 无感压缩抽帧（同步变焦裁剪）
 - `src/utils/comparisonCollage.js`：Canvas 左右拼接对比图生成（调整前 vs AI 指导后）

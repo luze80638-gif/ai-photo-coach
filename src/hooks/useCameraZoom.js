@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  buildRearLensMap,
+  getLensBaseZoom,
+  getLensDisplayTag,
+} from '../utils/permissions.js'
 
 /**
- * 相机混合缩放 Hook（硬件光学/传感器缩放优先 + 数字裁剪缩放兜底）
- * - 自动检测 MediaStreamTrack.getCapabilities().zoom（兼容支持硬件变焦的 iOS/Android 设备）
- * - 不支持硬件 zoom 或超过硬件最大倍率时，自动无缝衔接 digitalZoom（预览 scale + Canvas 中心裁剪同步）
- * - 支持双指捏合（Pinch-to-Zoom）与快捷倍率切换
+ * 相机混合缩放 + 多焦段自动切换物理镜头 Hook
+ * - 硬件光学/传感器变焦优先，无缝衔接数字裁剪缩放
+ * - 当设备枚举出后置超广角（0.5x）/ 主摄（1x）/ 长焦（3x）物理镜头时，
+ *   按倍率自动防抖切换对应镜头，并按各镜头原生基准倍率折算 digitalZoom（长焦端享光学画质）
+ * - 支持双指捏合（Pinch-to-Zoom）与 iPhone 同款滑动刻度盘联动
  */
+
+const AUTO_LENS_SWITCH_DEBOUNCE_MS = 260
 
 function clamp(val, min, max) {
   return Math.min(max, Math.max(min, val))
@@ -21,22 +29,53 @@ function getTouchDistance(touches) {
   return Math.hypot(dx, dy)
 }
 
-export function useCameraZoom({ stream, containerRef, disabled = false }) {
+export function useCameraZoom({
+  stream,
+  containerRef,
+  disabled = false,
+  cameras = [],
+  activeDeviceId = '',
+  isSwitchingCamera = false,
+  onRequestLensSwitch,
+}) {
   const [hwRange, setHwRange] = useState(null)
   const [zoom, setZoomState] = useState(1)
   const [isPinching, setIsPinching] = useState(false)
+  const [isDialDragging, setIsDialDragging] = useState(false)
 
   const zoomRef = useRef(1)
   const pinchStartDistRef = useRef(null)
   const pinchStartZoomRef = useRef(1)
   const applyingRef = useRef(false)
   const pendingHwZoomRef = useRef(null)
+  const lensSwitchTimerRef = useRef(null)
+  const onRequestLensSwitchRef = useRef(onRequestLensSwitch)
 
   zoomRef.current = zoom
+  onRequestLensSwitchRef.current = onRequestLensSwitch
 
-  // 检测当前视频轨是否支持原生硬件 zoom（切换镜头时自动重置倍率为 1x）
+  const rearLensMap = useMemo(
+    () => buildRearLensMap(cameras, activeDeviceId),
+    [cameras, activeDeviceId],
+  )
+
+  const activeCamera = useMemo(
+    () => cameras.find((c) => c.deviceId === activeDeviceId) || null,
+    [cameras, activeDeviceId],
+  )
+
+  const isFrontActive = Boolean(activeCamera?.isFront)
+  const activeBaseZoom = useMemo(
+    () => (isFrontActive ? 1 : getLensBaseZoom(activeDeviceId, rearLensMap)),
+    [isFrontActive, activeDeviceId, rearLensMap],
+  )
+  const activeLensLabel = useMemo(
+    () => getLensDisplayTag(activeDeviceId, rearLensMap, cameras),
+    [activeDeviceId, rearLensMap, cameras],
+  )
+
+  // 检测当前视频轨是否支持原生硬件 zoom（自动切镜头时保留当前 zoom 不重置）
   useEffect(() => {
-    setZoomState(1)
     const track = stream?.getVideoTracks?.()?.[0]
     if (!track || typeof track.getCapabilities !== 'function') {
       setHwRange(null)
@@ -56,13 +95,6 @@ export function useCameraZoom({ stream, containerRef, disabled = false }) {
         const min = roundZoom(Math.max(0.5, caps.zoom.min))
         const max = roundZoom(caps.zoom.max)
         setHwRange({ min, max })
-
-        // 如果设备支持硬件 zoom，读取当前初始值（通常为 1）
-        const settings = track.getSettings?.()
-        if (typeof settings?.zoom === 'number' && Number.isFinite(settings.zoom)) {
-          const initial = clamp(roundZoom(settings.zoom), min, Math.max(5, max))
-          setZoomState(initial)
-        }
       } else {
         setHwRange(null)
       }
@@ -71,23 +103,114 @@ export function useCameraZoom({ stream, containerRef, disabled = false }) {
     }
   }, [stream])
 
-  const minZoom = hwRange && hwRange.min < 1 ? hwRange.min : 1
+  const hasUltraWideOption =
+    (!isFrontActive && Boolean(rearLensMap.ultraWide)) ||
+    Boolean(hwRange && hwRange.min <= 0.6)
+
+  const minZoom = hasUltraWideOption ? 0.5 : 1
   const maxZoom = hwRange ? Math.max(5, Math.min(10, hwRange.max)) : 5
 
-  // 计算拆分后的硬件倍率与数字倍率，避免双重放大
-  const { hardwareZoom, digitalZoom } = useMemo(() => {
-    if (!hwRange) {
-      return { hardwareZoom: null, digitalZoom: Math.max(1, zoom) }
+  // 按目标倍率选择最合适的物理后置镜头
+  const resolveTargetLens = useCallback(
+    (targetZoom) => {
+      if (isFrontActive || !rearLensMap.main) return null
+      if (targetZoom < 0.9 && rearLensMap.ultraWide) {
+        return rearLensMap.ultraWide
+      }
+      if (targetZoom >= 2.8 && rearLensMap.telephoto) {
+        return rearLensMap.telephoto
+      }
+      return rearLensMap.main
+    },
+    [isFrontActive, rearLensMap],
+  )
+
+  const clearLensSwitchTimer = useCallback(() => {
+    if (lensSwitchTimerRef.current) {
+      window.clearTimeout(lensSwitchTimerRef.current)
+      lensSwitchTimerRef.current = null
     }
-    const clampedHw = clamp(zoom, hwRange.min, hwRange.max)
-    const remainingDigital = zoom > hwRange.max ? zoom / hwRange.max : 1
+  }, [])
+
+  const scheduleAutoLensSwitch = useCallback(
+    (targetZoom, { immediate = false } = {}) => {
+      clearLensSwitchTimer()
+      if (isFrontActive || isSwitchingCamera || !onRequestLensSwitchRef.current) {
+        return
+      }
+
+      const targetLens = resolveTargetLens(targetZoom)
+      if (!targetLens || targetLens.deviceId === activeDeviceId) {
+        return
+      }
+
+      if (immediate) {
+        onRequestLensSwitchRef.current(targetLens.deviceId, targetLens)
+        return
+      }
+
+      lensSwitchTimerRef.current = window.setTimeout(() => {
+        lensSwitchTimerRef.current = null
+        const latestTarget = resolveTargetLens(zoomRef.current)
+        if (latestTarget && latestTarget.deviceId !== activeDeviceId) {
+          onRequestLensSwitchRef.current?.(latestTarget.deviceId, latestTarget)
+        }
+      }, AUTO_LENS_SWITCH_DEBOUNCE_MS)
+    },
+    [
+      clearLensSwitchTimer,
+      isFrontActive,
+      isSwitchingCamera,
+      resolveTargetLens,
+      activeDeviceId,
+    ],
+  )
+
+  // 当手指结束刻度盘拖动或结束双指捏合时，若跨焦段则防抖切换到目标物理镜头
+  useEffect(() => {
+    if (isDialDragging || isPinching) {
+      clearLensSwitchTimer()
+      return
+    }
+    scheduleAutoLensSwitch(zoomRef.current, { immediate: false })
+  }, [isDialDragging, isPinching, scheduleAutoLensSwitch, clearLensSwitchTimer])
+
+  useEffect(() => {
+    return () => {
+      clearLensSwitchTimer()
+    }
+  }, [clearLensSwitchTimer])
+
+  // 计算当前物理镜头下的硬件倍率与数字裁剪倍率，避免双重缩放或缩小黑边
+  const { hardwareZoom, digitalZoom } = useMemo(() => {
+    // 情况 1：单虚拟融合镜头且硬件本身支持广角（如 hwRange.min <= 0.6），直接将 zoom 交给硬件
+    if (hwRange && activeBaseZoom === 1 && hwRange.min < 1) {
+      const clampedHw = clamp(zoom, hwRange.min, hwRange.max)
+      const remainingDigital = zoom > hwRange.max ? zoom / hwRange.max : 1
+      return {
+        hardwareZoom: clampedHw,
+        digitalZoom: Math.max(1, remainingDigital),
+      }
+    }
+
+    // 情况 2：独立物理镜头（超广角 0.5x / 主摄 1x / 长焦 3x），按相对基准倍率折算
+    const relativeZoom = Math.max(1, zoom / activeBaseZoom)
+    if (!hwRange) {
+      return {
+        hardwareZoom: null,
+        digitalZoom: relativeZoom,
+      }
+    }
+
+    const clampedHw = clamp(relativeZoom, hwRange.min, hwRange.max)
+    const remainingDigital = relativeZoom > hwRange.max ? relativeZoom / hwRange.max : 1
     return {
       hardwareZoom: clampedHw,
       digitalZoom: Math.max(1, remainingDigital),
     }
-  }, [hwRange, zoom])
+  }, [hwRange, zoom, activeBaseZoom])
 
-  // 串行节流下发硬件 zoom 约束，防止双指快速缩放时队列堆积
+  // 串行节流下发硬件 zoom 约束，防止快速滑动时队列堆积
   const applyHardwareZoom = useCallback(
     async (targetHwZoom) => {
       const track = stream?.getVideoTracks?.()?.[0]
@@ -104,7 +227,6 @@ export function useCameraZoom({ stream, containerRef, disabled = false }) {
           advanced: [{ zoom: targetHwZoom }],
         })
       } catch {
-        // 部分设备在特定分辨率下拒绝 hardware zoom，降级为纯数字缩放
         setHwRange(null)
       } finally {
         applyingRef.current = false
@@ -126,7 +248,8 @@ export function useCameraZoom({ stream, containerRef, disabled = false }) {
     }
   }, [hardwareZoom, applyHardwareZoom])
 
-  const setZoom = useCallback(
+  // 滑动/捏合连续更新倍率（过程中不打断预览，松手后自动切换镜头）
+  const setZoomSmooth = useCallback(
     (nextZoom) => {
       const clamped = roundZoom(clamp(nextZoom, minZoom, maxZoom))
       setZoomState(clamped)
@@ -134,11 +257,33 @@ export function useCameraZoom({ stream, containerRef, disabled = false }) {
     [minZoom, maxZoom],
   )
 
-  const stepZoom = useCallback(
-    (delta) => {
-      setZoom(zoomRef.current + delta)
+  // 单击快捷倍率圆钮：立刻更新倍率并立即触发对应物理镜头切换
+  const selectPresetZoom = useCallback(
+    (presetZoom) => {
+      const clamped = roundZoom(clamp(presetZoom, minZoom, maxZoom))
+      setZoomState(clamped)
+      scheduleAutoLensSwitch(clamped, { immediate: true })
     },
-    [setZoom],
+    [minZoom, maxZoom, scheduleAutoLensSwitch],
+  )
+
+  // 手动点击顶部“切换镜头”按钮时调用，将倍率对齐到新镜头的自然起点
+  const syncZoomToLens = useCallback(
+    (nextCamera) => {
+      clearLensSwitchTimer()
+      if (!nextCamera || nextCamera.isFront) {
+        setZoomState(1)
+        return
+      }
+      if (nextCamera.lensRole === 'ultraWide') {
+        setZoomState(0.5)
+      } else if (nextCamera.lensRole === 'telephoto') {
+        setZoomState(3)
+      } else {
+        setZoomState(1)
+      }
+    },
+    [clearLensSwitchTimer],
   )
 
   // 绑定非 passive 双指捏合事件，阻止 iOS Safari 接管页面缩放
@@ -184,7 +329,7 @@ export function useCameraZoom({ stream, containerRef, disabled = false }) {
     }
   }, [containerRef, disabled, minZoom, maxZoom])
 
-  // 常用人像焦段预设（若镜头支持广角 <=0.6x 则自动加入 0.5x）
+  // 常用人像焦段预设（检测到超广角时自动加入 0.5×）
   const presets = useMemo(() => {
     const list = []
     if (minZoom <= 0.6) list.push(0.5)
@@ -199,8 +344,14 @@ export function useCameraZoom({ stream, containerRef, disabled = false }) {
     maxZoom,
     presets,
     isPinching,
-    isHardwareZoom: Boolean(hwRange),
-    setZoom,
-    stepZoom,
+    isDialDragging,
+    activeLensLabel,
+    hasAutoMultiLens: Boolean(
+      !isFrontActive && (rearLensMap.ultraWide || rearLensMap.telephoto),
+    ),
+    setIsDialDragging,
+    setZoomSmooth,
+    selectPresetZoom,
+    syncZoomToLens,
   }
 }

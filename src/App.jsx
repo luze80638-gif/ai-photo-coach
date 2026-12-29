@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import LaunchScreen from './components/LaunchScreen.jsx'
 import CameraViewfinder from './components/CameraViewfinder.jsx'
 import PortraitLockOverlay from './components/PortraitLockOverlay.jsx'
@@ -17,6 +17,11 @@ export default function App() {
   const [isSwitchingCamera, setIsSwitchingCamera] = useState(false)
   const [isStarting, setIsStarting] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
+
+  const streamRef = useRef(null)
+  const switchingRef = useRef(false)
+
+  streamRef.current = stream
 
   useEffect(() => {
     if (!stream) return
@@ -44,27 +49,42 @@ export default function App() {
     }
   }
 
-  const handleSwitchCamera = async () => {
-    if (isSwitchingCamera || cameras.length < 2) return null
+  const handleSwitchToDeviceId = useCallback(
+    async (targetDeviceId) => {
+      if (!targetDeviceId || switchingRef.current || targetDeviceId === activeDeviceId) {
+        return null
+      }
+
+      switchingRef.current = true
+      setIsSwitchingCamera(true)
+
+      try {
+        const nextStream = await switchCameraByDeviceId(streamRef.current, targetDeviceId)
+        const latestCameras = await listAvailableCameras()
+        const finalCameras = latestCameras.length > 0 ? latestCameras : cameras
+        if (latestCameras.length > 0) {
+          setCameras(latestCameras)
+        }
+        setActiveDeviceId(targetDeviceId)
+        setStream(nextStream)
+        return finalCameras.find((c) => c.deviceId === targetDeviceId) || null
+      } finally {
+        switchingRef.current = false
+        setIsSwitchingCamera(false)
+      }
+    },
+    [activeDeviceId, cameras],
+  )
+
+  const handleSwitchCamera = useCallback(async () => {
+    if (switchingRef.current || cameras.length < 2) return null
 
     const currentIdx = cameras.findIndex((c) => c.deviceId === activeDeviceId)
     const nextCamera = cameras[(currentIdx + 1) % cameras.length]
     if (!nextCamera) return null
 
-    setIsSwitchingCamera(true)
-    try {
-      const nextStream = await switchCameraByDeviceId(stream, nextCamera.deviceId)
-      const latestCameras = await listAvailableCameras()
-      if (latestCameras.length > 0) {
-        setCameras(latestCameras)
-      }
-      setActiveDeviceId(nextCamera.deviceId)
-      setStream(nextStream)
-      return nextCamera
-    } finally {
-      setIsSwitchingCamera(false)
-    }
-  }
+    return handleSwitchToDeviceId(nextCamera.deviceId)
+  }, [cameras, activeDeviceId, handleSwitchToDeviceId])
 
   return (
     <>
@@ -82,6 +102,7 @@ export default function App() {
           activeDeviceId={activeDeviceId}
           isSwitchingCamera={isSwitchingCamera}
           onSwitchCamera={handleSwitchCamera}
+          onSwitchToDeviceId={handleSwitchToDeviceId}
         />
       )}
       <PortraitLockOverlay />

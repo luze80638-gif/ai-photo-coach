@@ -22,6 +22,7 @@ import {
 } from '../utils/comparisonCollage.js'
 import ArTargetBox from './ArTargetBox.jsx'
 import ComparisonModal from './ComparisonModal.jsx'
+import ZoomControl from './ZoomControl.jsx'
 import SettingsModal, {
   CAPTION_MODES,
   loadCaptionMode,
@@ -60,12 +61,14 @@ export default function CameraViewfinder({
   activeDeviceId = '',
   isSwitchingCamera = false,
   onSwitchCamera,
+  onSwitchToDeviceId,
 }) {
   const viewfinderRef = useRef(null)
   const videoRef = useRef(null)
   const canvasRef = useRef(null)
   const flashTimerRef = useRef(null)
   const toastTimerRef = useRef(null)
+  const freezeTimerRef = useRef(null)
   const analyzingLockRef = useRef(false)
   const beforeShotRef = useRef(null)
   const digitalZoomRef = useRef(1)
@@ -76,6 +79,7 @@ export default function CameraViewfinder({
   const [isVideoReady, setIsVideoReady] = useState(false)
   const [isFlashing, setIsFlashing] = useState(false)
   const [toastMessage, setToastMessage] = useState('')
+  const [freezeFrameUrl, setFreezeFrameUrl] = useState(null)
 
   // Stage 2：大模型配置、语音播报、字幕偏好、分析状态与结果
   const [apiConfig, setApiConfig] = useState(() => loadApiConfig())
@@ -97,7 +101,45 @@ export default function CameraViewfinder({
 
   beforeShotRef.current = beforeShot
 
-  // 相机缩放（支持硬件变焦优先 + 数字变焦无缝兜底 + 双指捏合 + 快捷焦段）
+  const captureFreezeOverlay = useCallback(() => {
+    const video = videoRef.current
+    const snap = captureSnapshotDataUrl(video, {
+      maxHeight: 720,
+      quality: 0.72,
+      digitalZoom: digitalZoomRef.current,
+    })
+    if (snap) {
+      setFreezeFrameUrl(snap)
+      if (freezeTimerRef.current) window.clearTimeout(freezeTimerRef.current)
+      freezeTimerRef.current = window.setTimeout(() => {
+        setFreezeFrameUrl(null)
+      }, 950)
+    }
+  }, [])
+
+  const handleAutoLensSwitch = useCallback(
+    async (targetDeviceId, targetLens) => {
+      if (!onSwitchToDeviceId) return
+      captureFreezeOverlay()
+      try {
+        const switched = await onSwitchToDeviceId(targetDeviceId)
+        if (switched || targetLens) {
+          const label =
+            targetLens?.lensRole === 'ultraWide'
+              ? '超广角镜头'
+              : targetLens?.lensRole === 'telephoto'
+                ? '长焦镜头'
+                : '后置主摄'
+          showToast(`已自动切换：${label}`)
+        }
+      } catch {
+        setFreezeFrameUrl(null)
+      }
+    },
+    [onSwitchToDeviceId, captureFreezeOverlay, showToast],
+  )
+
+  // 相机混合缩放 + iPhone 刻度盘 + 多焦段自动切物理镜头
   const {
     zoom,
     digitalZoom,
@@ -105,12 +147,20 @@ export default function CameraViewfinder({
     maxZoom,
     presets: zoomPresets,
     isPinching,
-    setZoom,
-    stepZoom,
+    isDialDragging,
+    activeLensLabel,
+    setIsDialDragging,
+    setZoomSmooth,
+    selectPresetZoom,
+    syncZoomToLens,
   } = useCameraZoom({
     stream,
     containerRef: viewfinderRef,
     disabled: isSettingsOpen || isComparisonOpen,
+    cameras,
+    activeDeviceId,
+    isSwitchingCamera,
+    onRequestLensSwitch: handleAutoLensSwitch,
   })
 
   digitalZoomRef.current = digitalZoom
@@ -164,6 +214,14 @@ export default function CameraViewfinder({
     const handleReady = () => {
       setIsVideoReady(true)
       video.play().catch(() => {})
+      if (freezeTimerRef.current) {
+        window.clearTimeout(freezeTimerRef.current)
+        freezeTimerRef.current = null
+      }
+      // 等新镜头稳定渲染一帧后再撤掉定格过渡层，避免黑屏闪烁
+      window.setTimeout(() => {
+        setFreezeFrameUrl(null)
+      }, 90)
     }
 
     if (video.readyState >= 1) {
@@ -171,11 +229,13 @@ export default function CameraViewfinder({
     }
 
     video.addEventListener('loadedmetadata', handleReady)
+    video.addEventListener('loadeddata', handleReady)
     video.addEventListener('canplay', handleReady)
     video.play().catch(() => {})
 
     return () => {
       video.removeEventListener('loadedmetadata', handleReady)
+      video.removeEventListener('loadeddata', handleReady)
       video.removeEventListener('canplay', handleReady)
       video.srcObject = null
     }
@@ -209,6 +269,7 @@ export default function CameraViewfinder({
     return () => {
       if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current)
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
+      if (freezeTimerRef.current) window.clearTimeout(freezeTimerRef.current)
       stopDirectorSpeech()
     }
   }, [])
@@ -418,12 +479,15 @@ export default function CameraViewfinder({
 
   const handleCameraSwitchClick = async () => {
     if (!onSwitchCamera || isSwitchingCamera) return
+    captureFreezeOverlay()
     try {
       const nextCamera = await onSwitchCamera()
       if (nextCamera) {
+        syncZoomToLens(nextCamera)
         showToast(`已切换：${nextCamera.shortName}`)
       }
     } catch (err) {
+      setFreezeFrameUrl(null)
       showToast(err?.message || '切换镜头失败')
     }
   }
@@ -661,12 +725,22 @@ export default function CameraViewfinder({
         muted
         onClick={handleViewfinderTap}
         className={`h-full w-full origin-center object-cover will-change-transform ${
-          isPinching ? '' : 'transition-transform duration-150'
+          isPinching || isDialDragging ? '' : 'transition-transform duration-150'
         }`}
         style={{
           transform: digitalZoom > 1 ? `scale(${digitalZoom})` : undefined,
         }}
       />
+
+      {/* 切换物理镜头时的上一帧柔和过渡遮罩（防止切流瞬间黑屏闪烁） */}
+      {freezeFrameUrl && (
+        <img
+          src={freezeFrameUrl}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-[5] h-full w-full object-cover blur-[2px] transition-opacity duration-150"
+        />
+      )}
 
       {/* 点击对焦动态黄色方形对焦框 */}
       {focusIndicator && (
@@ -907,67 +981,19 @@ export default function CameraViewfinder({
         </svg>
       </div>
 
-      {/* 相机变焦控制条（支持双指捏合 + 按钮微调 + 快捷倍率，位于脚底安全线上方居中） */}
-      <div
-        className="pointer-events-none fixed inset-x-0 z-20 flex flex-col items-center gap-1.5"
-        style={{ bottom: 'calc(12% + 22px)' }}
-      >
-        {isPinching && (
-          <div className="rounded-full border border-white/20 bg-black/65 px-3 py-0.5 text-xs font-semibold tabular-nums text-amber-300 backdrop-blur-md">
-            {zoom.toFixed(1)}×
-          </div>
-        )}
-
-        <div
-          onTouchStart={(e) => e.stopPropagation()}
-          className="pointer-events-auto flex items-center gap-1 rounded-full border border-white/15 bg-black/45 p-1 shadow-lg backdrop-blur-md"
-        >
-          <button
-            type="button"
-            onClick={() => stepZoom(-0.5)}
-            disabled={zoom <= minZoom}
-            aria-label="缩小画面"
-            className="flex h-7 w-7 items-center justify-center rounded-full text-sm font-semibold text-white/85 transition active:scale-90 disabled:opacity-35"
-          >
-            −
-          </button>
-
-          {zoomPresets.map((preset) => {
-            const isSelected = Math.abs(zoom - preset) < 0.15
-            return (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => setZoom(preset)}
-                className={`flex h-7 min-w-[34px] items-center justify-center rounded-full px-2 text-[11px] font-semibold tabular-nums transition active:scale-90 ${
-                  isSelected
-                    ? 'bg-white text-zinc-950 shadow-sm'
-                    : 'text-white/85 hover:bg-white/10'
-                }`}
-              >
-                {preset}×
-              </button>
-            )
-          })}
-
-          {/* 若当前捏合在非预设倍率，显示实时倍率小标 */}
-          {zoomPresets.every((preset) => Math.abs(zoom - preset) >= 0.15) && (
-            <span className="flex h-7 items-center rounded-full bg-amber-400/20 px-2 text-[11px] font-semibold tabular-nums text-amber-200">
-              {zoom.toFixed(1)}×
-            </span>
-          )}
-
-          <button
-            type="button"
-            onClick={() => stepZoom(0.5)}
-            disabled={zoom >= maxZoom}
-            aria-label="放大画面"
-            className="flex h-7 w-7 items-center justify-center rounded-full text-sm font-semibold text-white/85 transition active:scale-90 disabled:opacity-35"
-          >
-            +
-          </button>
-        </div>
-      </div>
+      {/* iPhone 相机风格变焦刻度盘（快捷圆钮 + 按住左右滑动展开刻度尺 + 自动切镜头） */}
+      <ZoomControl
+        zoom={zoom}
+        minZoom={minZoom}
+        maxZoom={maxZoom}
+        presets={zoomPresets}
+        isPinching={isPinching}
+        isSwitchingLens={isSwitchingCamera}
+        activeLensLabel={activeLensLabel}
+        onSelectPreset={selectPresetZoom}
+        onSlideZoom={setZoomSmooth}
+        onDragStateChange={setIsDialDragging}
+      />
 
       {/* 底部操作区：左（对比相册缩略图） / 中（双环状态快门） / 右（手动 AI 诊断） */}
       <div

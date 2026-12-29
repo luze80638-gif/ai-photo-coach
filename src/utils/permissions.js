@@ -1,7 +1,7 @@
 import { unlockAudioAndSpeech } from './speech.js'
 
 /**
- * 跨端硬件权限与摄像头管理工具（iOS Safari / Android Chrome / 华为鸿蒙浏览器）
+ * 跨端硬件权限与多镜头调度工具（iOS Safari / Android Chrome / 华为鸿蒙浏览器）
  * 严格遵循 iOS Safari 规范：必须在用户点击事件同步阶段触发权限与音频解锁。
  */
 
@@ -142,30 +142,47 @@ function classifyCameraLabel(rawLabel, index) {
   const lower = label.toLowerCase()
   const isFront = /front|user|前置|facing front|selfie/.test(lower)
   const isBack = /back|rear|environment|后置|facing back/.test(lower)
-  const isWide = /ultra|wide|0\.5|广角/.test(lower)
-  const isTele = /tele|zoom|长焦/.test(lower)
+  const isVirtualMulti = /triple|dual[\s-]?wide|dual\s*camera/.test(lower)
+  const isUltraWide = !isVirtualMulti && /ultra[\s-]?wide|0\.5x?|超广角/.test(lower)
+  const isTele = !isVirtualMulti && /tele|长焦|periscope|潜望/.test(lower)
   const isMacro = /macro|微距/.test(lower)
 
+  let lensRole = 'unknown'
   let shortName = `镜头 ${index + 1}`
+
   if (isFront) {
+    lensRole = 'front'
     shortName = '前置'
-  } else if (isBack) {
-    if (isWide) shortName = '后置广角'
-    else if (isTele) shortName = '后置长焦'
-    else if (isMacro) shortName = '后置微距'
-    else shortName = `后置 ${index + 1}`
+  } else if (isBack || isUltraWide || isTele || isVirtualMulti) {
+    if (isUltraWide) {
+      lensRole = 'ultraWide'
+      shortName = '后置超广角'
+    } else if (isTele) {
+      lensRole = 'telephoto'
+      shortName = '后置长焦'
+    } else if (isMacro) {
+      lensRole = 'macro'
+      shortName = '后置微距'
+    } else if (isVirtualMulti) {
+      lensRole = 'virtualMulti'
+      shortName = '后置主摄'
+    } else {
+      lensRole = 'main'
+      shortName = `后置 ${index + 1}`
+    }
   }
 
   return {
     isFront,
-    isBack,
+    isBack: isBack || isUltraWide || isTele || isVirtualMulti,
+    lensRole,
     shortName,
     rawLabel: label || `Camera ${index + 1}`,
   }
 }
 
 /**
- * 枚举可用视频输入设备（优先排列后置镜头，便于安卓/华为多摄机型切换主摄）
+ * 枚举可用视频输入设备（优先排列后置镜头，并标注超广角/主摄/长焦角色）
  */
 export async function listAvailableCameras() {
   if (!navigator.mediaDevices?.enumerateDevices) return []
@@ -193,6 +210,66 @@ export async function listAvailableCameras() {
   } catch {
     return []
   }
+}
+
+/**
+ * 从摄像头列表构建后置物理焦段映射表（ultraWide: 0.5x / main: 1x / telephoto: 3x）
+ */
+export function buildRearLensMap(cameras = [], activeDeviceId = '') {
+  const rearList = cameras.filter((c) => c.isBack && !c.isFront)
+  if (!rearList.length) {
+    return { ultraWide: null, main: null, telephoto: null }
+  }
+
+  const ultraWide = rearList.find((c) => c.lensRole === 'ultraWide') || null
+  const telephoto = rearList.find((c) => c.lensRole === 'telephoto') || null
+
+  // 主摄优先选择明确的 main / virtualMulti，其次选当前激活的后置非广角/非长焦镜头
+  const main =
+    rearList.find((c) => c.lensRole === 'main') ||
+    rearList.find((c) => c.lensRole === 'virtualMulti') ||
+    rearList.find(
+      (c) =>
+        c.deviceId === activeDeviceId &&
+        c.lensRole !== 'ultraWide' &&
+        c.lensRole !== 'telephoto' &&
+        c.lensRole !== 'macro',
+    ) ||
+    rearList.find(
+      (c) =>
+        c.lensRole !== 'ultraWide' &&
+        c.lensRole !== 'telephoto' &&
+        c.lensRole !== 'macro',
+    ) ||
+    rearList[0]
+
+  return {
+    ultraWide: ultraWide && ultraWide.deviceId !== main?.deviceId ? ultraWide : null,
+    main,
+    telephoto: telephoto && telephoto.deviceId !== main?.deviceId ? telephoto : null,
+  }
+}
+
+/**
+ * 获取当前激活镜头的原生光学基准倍率（用于精确折算 digitalZoom）
+ */
+export function getLensBaseZoom(activeDeviceId, rearLensMap) {
+  if (!activeDeviceId || !rearLensMap) return 1
+  if (rearLensMap.ultraWide?.deviceId === activeDeviceId) return 0.5
+  if (rearLensMap.telephoto?.deviceId === activeDeviceId) return 3
+  return 1
+}
+
+/**
+ * 获取当前激活镜头的简短显示名称
+ */
+export function getLensDisplayTag(activeDeviceId, rearLensMap, cameras = []) {
+  const active = cameras.find((c) => c.deviceId === activeDeviceId)
+  if (active?.isFront) return '前置'
+  if (rearLensMap?.ultraWide?.deviceId === activeDeviceId) return '超广角'
+  if (rearLensMap?.telephoto?.deviceId === activeDeviceId) return '长焦'
+  if (active?.lensRole === 'macro') return '微距'
+  return '主摄'
 }
 
 /**

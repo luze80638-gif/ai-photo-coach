@@ -32,6 +32,8 @@
 - `src/hooks/useDirectorStateMachine.js`：四态防抖状态机（`MOVING` → 静止 1s `STABILIZING` → `ANALYZING` → 语音+3.5s `COOLDOWN`）与端侧俯拍预警（`15° <= beta <= 72°`）
 - `src/hooks/useCameraZoom.js`：硬件变焦优先 + 数字裁剪兜底 + 多后置物理镜头按焦段自动防抖切换
 - `src/hooks/useCameraFocus.js`：连续自动对焦（AF-C）+ 精确扣减 `object-cover` 与 `digitalZoom` 偏移的点击区域对焦
+- `src/hooks/useCameraExposure.js`：混合曝光补偿（硬件 `exposureCompensation` 优先 + 软件亮度预览与成片同步兜底）
+- `src/utils/photoCapture.js`：高清拍照管线（支持 `ImageCapture.takePhoto()` 设备走原生硬件出图，其余设备走 1080p 高清 Canvas 裁切兜底）
 - `src/utils/permissions.js`：跨端硬件权限解锁、后置镜头角色归类（超广角/主摄/长焦）与流切换
 - `src/utils/frameCapture.js`：离屏 Canvas 长边 640px / JPEG 0.65 无感压缩抽帧（同步变焦裁剪）
 - `src/utils/comparisonCollage.js`：Canvas 左右拼接对比图生成（调整前 vs AI 指导后）

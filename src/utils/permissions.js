@@ -98,7 +98,7 @@ function mapCameraError(err) {
 }
 
 /**
- * 申请后置摄像头视频流（默认 1280x720，兼容安卓/鸿蒙/桌面端回退）
+ * 申请后置摄像头视频流（首选 1920x1080 高清流，不支持时自动降级 1280x720 / 默认流）
  * @returns {Promise<MediaStream>}
  */
 async function requestRearCamera() {
@@ -111,8 +111,8 @@ async function requestRearCamera() {
   const primaryConstraints = {
     video: {
       facingMode: 'environment',
-      width: { ideal: 1280 },
-      height: { ideal: 720 },
+      width: { ideal: 1920 },
+      height: { ideal: 1080 },
     },
     audio: false,
   }
@@ -123,14 +123,25 @@ async function requestRearCamera() {
     if (err?.name === 'OverconstrainedError') {
       try {
         return await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment' },
+          video: {
+            facingMode: 'environment',
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
           audio: false,
         })
       } catch {
-        return await navigator.mediaDevices.getUserMedia({
-          video: true,
-          audio: false,
-        })
+        try {
+          return await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'environment' },
+            audio: false,
+          })
+        } catch {
+          return await navigator.mediaDevices.getUserMedia({
+            video: true,
+            audio: false,
+          })
+        }
       }
     }
     throw mapCameraError(err)
@@ -288,17 +299,28 @@ export async function switchCameraByDeviceId(currentStream, deviceId) {
     return await navigator.mediaDevices.getUserMedia({
       video: {
         deviceId: { exact: deviceId },
-        width: { ideal: 1280 },
-        height: { ideal: 720 },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
       },
       audio: false,
     })
   } catch (err) {
     if (err?.name === 'OverconstrainedError') {
-      return await navigator.mediaDevices.getUserMedia({
-        video: { deviceId: { exact: deviceId } },
-        audio: false,
-      })
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          video: {
+            deviceId: { exact: deviceId },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+          audio: false,
+        })
+      } catch {
+        return await navigator.mediaDevices.getUserMedia({
+          video: { deviceId: { exact: deviceId } },
+          audio: false,
+        })
+      }
     }
     throw mapCameraError(err)
   }

@@ -65,11 +65,17 @@ function drawLabelPill(ctx, text, x, y, bgColor, textColor) {
 }
 
 /**
- * 截取当前视频帧为快照 DataURL（用于保存“调整前”初始帧与“调整后”成片，支持同步数字变焦与画幅裁切）
+ * 截取当前视频帧为快照 DataURL（用于保存“调整前”初始帧与“调整后”成片，支持同步数字变焦、画幅裁切与软件亮度）
  */
 export function captureSnapshotDataUrl(
   video,
-  { maxHeight = 1280, quality = 0.9, digitalZoom = 1, aspectMode = 'full' } = {},
+  {
+    maxHeight = 1280,
+    quality = 0.9,
+    digitalZoom = 1,
+    aspectMode = 'full',
+    softwareBrightness = 1,
+  } = {},
 ) {
   if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
     return null
@@ -91,6 +97,10 @@ export function captureSnapshotDataUrl(
   canvas.height = h
   const ctx = canvas.getContext('2d')
   if (!ctx) return null
+
+  if (softwareBrightness !== 1 && 'filter' in ctx) {
+    ctx.filter = `brightness(${softwareBrightness})`
+  }
 
   ctx.drawImage(video, sx, sy, sw, sh, 0, 0, w, h)
   return canvas.toDataURL('image/jpeg', quality)

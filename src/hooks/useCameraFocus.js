@@ -227,10 +227,10 @@ export function useCameraFocus({
         )
       }, 220)
 
-      // 1.35 秒后柔和隐藏黄色对焦框
+      // 2.0 秒后柔和隐藏黄色对焦框（留出足够时间上下滑动右侧小太阳调曝光）
       hideTimerRef.current = window.setTimeout(() => {
         setFocusIndicator((prev) => (prev && prev.id === indicatorId ? null : prev))
-      }, 1350)
+      }, 2000)
 
       // 若刚切成了 single-shot 定点对焦，2.5 秒后平滑恢复持续自动对焦（AF-C）
       if (hardwareFocused && caps.supportsContinuous && caps.supportsSingleShot && track) {
@@ -246,9 +246,30 @@ export function useCameraFocus({
     [stream, containerRef, videoRef, onUnsupportedTapFocus],
   )
 
+  // 拖动小太阳调曝光时暂停隐藏对焦框
+  const keepFocusIndicatorAlive = useCallback(() => {
+    if (hideTimerRef.current) {
+      window.clearTimeout(hideTimerRef.current)
+      hideTimerRef.current = null
+    }
+  }, [])
+
+  // 结束小太阳拖动后重新计时柔和淡出
+  const scheduleFocusIndicatorHide = useCallback((delayMs = 1500) => {
+    if (hideTimerRef.current) {
+      window.clearTimeout(hideTimerRef.current)
+    }
+    hideTimerRef.current = window.setTimeout(() => {
+      hideTimerRef.current = null
+      setFocusIndicator(null)
+    }, delayMs)
+  }, [])
+
   return {
     focusIndicator,
     focusCapabilities,
     triggerTapFocus,
+    keepFocusIndicatorAlive,
+    scheduleFocusIndicatorHide,
   }
 }

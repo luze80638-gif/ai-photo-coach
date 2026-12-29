@@ -27,14 +27,20 @@ export function getZoomedSourceRect(
 }
 
 /**
- * 从 <video> 截取压缩帧用于视觉大模型上传（自动同步当前变焦与画幅裁切）
+ * 从 <video> 截取压缩帧用于视觉大模型上传（自动同步当前变焦、画幅裁切与软件亮度）
  * @param {HTMLVideoElement} video
- * @param {{ maxSide?: number, quality?: number, digitalZoom?: number, aspectMode?: string }} [options]
+ * @param {{ maxSide?: number, quality?: number, digitalZoom?: number, aspectMode?: string, softwareBrightness?: number }} [options]
  * @returns {{ dataUrl: string, width: number, height: number, sizeKB: number }}
  */
 export function captureCompressedFrame(
   video,
-  { maxSide = 640, quality = 0.65, digitalZoom = 1, aspectMode = 'full' } = {},
+  {
+    maxSide = 640,
+    quality = 0.65,
+    digitalZoom = 1,
+    aspectMode = 'full',
+    softwareBrightness = 1,
+  } = {},
 ) {
   if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
     throw new Error('相机画面尚未就绪，请稍后再试')
@@ -62,7 +68,16 @@ export function captureCompressedFrame(
     throw new Error('无法创建图像压缩画布')
   }
 
+  if ('filter' in ctx) {
+    ctx.filter =
+      softwareBrightness !== 1 ? `brightness(${softwareBrightness})` : 'none'
+  }
+
   ctx.drawImage(video, sx, sy, sw, sh, 0, 0, targetWidth, targetHeight)
+
+  if ('filter' in ctx) {
+    ctx.filter = 'none'
+  }
 
   const dataUrl = canvas.toDataURL('image/jpeg', quality)
   const base64Length = dataUrl.length - 'data:image/jpeg;base64,'.length

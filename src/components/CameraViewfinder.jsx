@@ -5,10 +5,9 @@ import {
 } from '../hooks/useDirectorStateMachine.js'
 import { useCameraZoom } from '../hooks/useCameraZoom.js'
 import { useCameraFocus } from '../hooks/useCameraFocus.js'
-import {
-  captureCompressedFrame,
-  getZoomedSourceRect,
-} from '../utils/frameCapture.js'
+import { useCameraExposure } from '../hooks/useCameraExposure.js'
+import { captureCompressedFrame } from '../utils/frameCapture.js'
+import { captureHighResPhoto } from '../utils/photoCapture.js'
 import {
   analyzePortraitFrame,
   hasUsableApiAuth,
@@ -90,15 +89,19 @@ export default function CameraViewfinder({
   const freezeTimerRef = useRef(null)
   const countdownIntervalRef = useRef(null)
   const analyzingLockRef = useRef(false)
+  const capturingPhotoRef = useRef(false)
   const beforeShotRef = useRef(null)
   const digitalZoomRef = useRef(1)
   const aspectModeRef = useRef('full')
+  const softwareBrightnessRef = useRef(1)
+  const exposureDragRef = useRef({ active: false, pointerId: null, startY: 0, startBias: 0 })
   const ttsFallbackNotifiedRef = useRef(false)
   const lastPinchEndRef = useRef(0)
   const wasPinchingRef = useRef(false)
 
   const [isVideoReady, setIsVideoReady] = useState(false)
   const [isFlashing, setIsFlashing] = useState(false)
+  const [isDraggingExposure, setIsDraggingExposure] = useState(false)
   const [toastMessage, setToastMessage] = useState('')
   const [freezeFrameUrl, setFreezeFrameUrl] = useState(null)
 
@@ -198,7 +201,18 @@ export default function CameraViewfinder({
     onRequestLensSwitch: handleAutoLensSwitch,
   })
 
+  // 相机混合曝光补偿（硬件 exposureCompensation 优先 + 软件亮度同步兜底）
+  const {
+    exposureBias,
+    minBias,
+    maxBias,
+    softwareBrightness,
+    setExposureBias,
+    resetExposure,
+  } = useCameraExposure({ stream })
+
   digitalZoomRef.current = digitalZoom
+  softwareBrightnessRef.current = softwareBrightness
 
   // 记录双指捏合刚结束的时间，防止抬手瞬间误触发点击对焦
   useEffect(() => {
@@ -209,7 +223,12 @@ export default function CameraViewfinder({
   }, [isPinching])
 
   // 相机持续自动对焦（AF-C）+ 点击取景器区域定点对焦
-  const { focusIndicator, triggerTapFocus } = useCameraFocus({
+  const {
+    focusIndicator,
+    triggerTapFocus,
+    keepFocusIndicatorAlive,
+    scheduleFocusIndicatorHide,
+  } = useCameraFocus({
     stream,
     containerRef: viewfinderRef,
     videoRef,
@@ -220,10 +239,53 @@ export default function CameraViewfinder({
   })
 
   const handleViewfinderTap = (e) => {
-    if (isSettingsOpen || isComparisonOpen || isPinching) return
+    if (isSettingsOpen || isComparisonOpen || isPinching || isDraggingExposure) return
     if (Date.now() - lastPinchEndRef.current < 350) return
     if (e.target !== videoRef.current) return
     triggerTapFocus(e.clientX, e.clientY)
+  }
+
+  const handleExposurePointerDown = (e) => {
+    e.stopPropagation()
+    keepFocusIndicatorAlive()
+    exposureDragRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startY: e.clientY,
+      startBias: exposureBias,
+    }
+    setIsDraggingExposure(true)
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId)
+    } catch {
+      // ignore
+    }
+  }
+
+  const handleExposurePointerMove = (e) => {
+    const st = exposureDragRef.current
+    if (!st.active || st.pointerId !== e.pointerId) return
+    e.stopPropagation()
+    const dy = st.startY - e.clientY
+    const nextBias = st.startBias + dy / 46
+    setExposureBias(nextBias)
+  }
+
+  const handleExposurePointerUp = (e) => {
+    const st = exposureDragRef.current
+    if (!st.active || st.pointerId !== e.pointerId) return
+    e.stopPropagation()
+    exposureDragRef.current.active = false
+    exposureDragRef.current.pointerId = null
+    setIsDraggingExposure(false)
+    scheduleFocusIndicatorHide(1500)
+    try {
+      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId)
+      }
+    } catch {
+      // ignore
+    }
   }
 
   // 摄像头流挂载
@@ -370,6 +432,7 @@ export default function CameraViewfinder({
           quality: 0.9,
           digitalZoom: digitalZoomRef.current,
           aspectMode: aspectModeRef.current,
+          softwareBrightness: softwareBrightnessRef.current,
         })
         if (snapshot) {
           setBeforeShot({
@@ -381,12 +444,13 @@ export default function CameraViewfinder({
       }
 
       try {
-        // 1. 离屏 Canvas 压缩抽帧（长边 640px, JPEG 0.65，同步当前变焦与画幅裁切）
+        // 1. 离屏 Canvas 压缩抽帧（长边 640px, JPEG 0.65，同步当前变焦、画幅与亮度）
         const frame = captureCompressedFrame(video, {
           maxSide: 640,
           quality: 0.65,
           digitalZoom: digitalZoomRef.current,
           aspectMode: aspectModeRef.current,
+          softwareBrightness: softwareBrightnessRef.current,
         })
         setLastFrameKB(frame.sizeKB)
 
@@ -607,104 +671,92 @@ export default function CameraViewfinder({
     showToast('对比图已开始下载')
   }
 
-  const executeCapturePhoto = useCallback(() => {
-    const video = videoRef.current
-    const canvas = canvasRef.current
+  const executeCapturePhoto = useCallback(async () => {
+    if (capturingPhotoRef.current) return
 
-    if (!video || !canvas || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+    const video = videoRef.current
+    if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
       showToast('相机画面准备中，请稍候')
       return
     }
 
-    // 快门闪白反馈
+    capturingPhotoRef.current = true
+
+    // 快门闪白即时反馈
     setIsFlashing(true)
     if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current)
     flashTimerRef.current = window.setTimeout(() => {
       setIsFlashing(false)
     }, 160)
 
-    const { sx, sy, sw, sh } = getZoomedSourceRect(
-      video.videoWidth,
-      video.videoHeight,
-      digitalZoomRef.current,
-      aspectModeRef.current,
-    )
-
-    // 按当前画幅比例精确输出高清成片分辨率
-    const targetLongSide = Math.max(video.videoWidth, video.videoHeight)
-    const outScale = targetLongSide / Math.max(sw, sh)
-    canvas.width = Math.max(1, Math.round(sw * outScale))
-    canvas.height = Math.max(1, Math.round(sh * outScale))
-
-    const ctx = canvas.getContext('2d')
-    if (!ctx) {
-      showToast('无法初始化画布，保存失败')
-      return
-    }
-
-    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height)
     const filename = `ai-photo-${formatTimestampPart()}.jpg`
 
-    // 1. 保存高清成片照片
-    if (typeof canvas.toBlob === 'function') {
-      canvas.toBlob(
-        (blob) => {
-          if (blob) {
-            const objectUrl = URL.createObjectURL(blob)
-            triggerDownload(objectUrl, filename, true)
-          } else {
-            const dataUrl = canvas.toDataURL('image/jpeg', 0.95)
-            triggerDownload(dataUrl, filename, false)
-          }
-        },
-        'image/jpeg',
-        0.95,
-      )
-    } else {
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.95)
-      triggerDownload(dataUrl, filename, false)
-    }
-
-    // 2. Stage 3：同步自动生成“调整前 / AI 指导后”左右拼接对比图
+    // 先同步截取一份对比图所需的“调整后”快照，避免后续异步硬件拍照时画面晃动
     const afterImageUrl = captureSnapshotDataUrl(video, {
       maxHeight: 1280,
       quality: 0.92,
       digitalZoom: digitalZoomRef.current,
       aspectMode: aspectModeRef.current,
+      softwareBrightness: softwareBrightnessRef.current,
     })
-    const baseline = beforeShotRef.current
 
-    if (afterImageUrl) {
-      const beforeImageUrl = baseline?.imageUrl || afterImageUrl
-      const beforeScore = baseline?.score ?? null
-      const afterScore = analysisResult?.score ?? null
-
-      generateComparisonCollage({
-        beforeImage: beforeImageUrl,
-        beforeScore,
-        afterImage: afterImageUrl,
-        afterScore,
+    try {
+      // 1. 高清拍照管线（支持 ImageCapture 的设备走原生硬件拍照，否则走 1080p 高清 Canvas）
+      const photo = await captureHighResPhoto({
+        video,
+        stream,
+        digitalZoom: digitalZoomRef.current,
+        aspectMode: aspectModeRef.current,
+        softwareBrightness: softwareBrightnessRef.current,
       })
-        .then((collageUrl) => {
-          setComparisonRecords((prev) => [
-            {
-              id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-              collageUrl,
-              beforeScore,
-              afterScore,
-              createdAt: Date.now(),
-            },
-            ...prev,
-          ])
-          showToast('照片已保存 · 对比图已生成')
+
+      if (photo.blob) {
+        const objectUrl = URL.createObjectURL(photo.blob)
+        triggerDownload(objectUrl, filename, true)
+      } else if (photo.dataUrl) {
+        triggerDownload(photo.dataUrl, filename, false)
+      }
+
+      const hdTag = photo.sourceType === 'hardware' ? '原生高清' : '高清'
+
+      // 2. Stage 3：同步自动生成“调整前 / AI 指导后”左右拼接对比图
+      const baseline = beforeShotRef.current
+      if (afterImageUrl) {
+        const beforeImageUrl = baseline?.imageUrl || afterImageUrl
+        const beforeScore = baseline?.score ?? null
+        const afterScore = analysisResult?.score ?? null
+
+        generateComparisonCollage({
+          beforeImage: beforeImageUrl,
+          beforeScore,
+          afterImage: afterImageUrl,
+          afterScore,
         })
-        .catch(() => {
-          showToast('照片已保存')
-        })
-    } else {
-      showToast('照片已保存')
+          .then((collageUrl) => {
+            setComparisonRecords((prev) => [
+              {
+                id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                collageUrl,
+                beforeScore,
+                afterScore,
+                createdAt: Date.now(),
+              },
+              ...prev,
+            ])
+            showToast(`${hdTag}照片已保存 · 对比图已生成`)
+          })
+          .catch(() => {
+            showToast(`${hdTag}照片已保存`)
+          })
+      } else {
+        showToast(`${hdTag}照片已保存`)
+      }
+    } catch (err) {
+      showToast(err?.message || '拍照保存失败，请重试')
+    } finally {
+      capturingPhotoRef.current = false
     }
-  }, [analysisResult, showToast])
+  }, [stream, analysisResult, showToast])
 
   const handleCapturePhoto = () => {
     // 倒计时期间再次点击快门 -> 立即取消倒计时
@@ -850,7 +902,7 @@ export default function CameraViewfinder({
       ref={viewfinderRef}
       className="fixed inset-0 h-[100dvh] w-screen overflow-hidden bg-black select-none touch-none"
     >
-      {/* 底层：全屏后置摄像头实时取景（支持数字变焦平滑缩放 + 点击区域对焦） */}
+      {/* 底层：全屏后置摄像头实时取景（支持变焦、曝光亮度预览与点击区域对焦） */}
       <video
         ref={videoRef}
         autoPlay
@@ -862,6 +914,10 @@ export default function CameraViewfinder({
         }`}
         style={{
           transform: digitalZoom > 1 ? `scale(${digitalZoom})` : undefined,
+          filter:
+            softwareBrightness !== 1
+              ? `brightness(${softwareBrightness})`
+              : undefined,
         }}
       />
 
@@ -875,32 +931,90 @@ export default function CameraViewfinder({
         />
       )}
 
-      {/* 点击对焦动态黄色方形对焦框 */}
-      {focusIndicator && (
-        <div
-          key={focusIndicator.id}
-          aria-hidden="true"
-          className="animate-focus-reticle pointer-events-none fixed z-[15] h-[72px] w-[72px]"
-          style={{
-            left: `${focusIndicator.x}px`,
-            top: `${focusIndicator.y}px`,
-          }}
-        >
+      {/* 点击对焦动态黄色方形对焦框 + iPhone 同款「小太阳」竖向曝光滑块 */}
+      {focusIndicator && (() => {
+        const viewportW =
+          typeof window !== 'undefined' ? window.innerWidth : 390
+        const placeSunLeft = focusIndicator.x > viewportW - 92
+        const sunRatio = (exposureBias - minBias) / (maxBias - minBias)
+        const sunTopPct = (1 - sunRatio) * 100
+
+        return (
           <div
-            className={`relative h-full w-full rounded-sm border-[1.8px] transition-opacity duration-300 ${
-              focusIndicator.locked
-                ? 'border-amber-300 shadow-[0_0_12px_rgba(252,211,77,0.45)]'
-                : 'border-amber-200/90'
-            }`}
+            key={focusIndicator.id}
+            className="animate-focus-reticle pointer-events-none fixed z-[15] flex items-center"
+            style={{
+              left: `${focusIndicator.x}px`,
+              top: `${focusIndicator.y}px`,
+            }}
           >
-            {/* 四边中点经典对焦刻度 */}
-            <span className="absolute left-1/2 top-0 h-2 w-[1.5px] -translate-x-1/2 bg-amber-300" />
-            <span className="absolute bottom-0 left-1/2 h-2 w-[1.5px] -translate-x-1/2 bg-amber-300" />
-            <span className="absolute left-0 top-1/2 h-[1.5px] w-2 -translate-y-1/2 bg-amber-300" />
-            <span className="absolute right-0 top-1/2 h-[1.5px] w-2 -translate-y-1/2 bg-amber-300" />
+            {/* 黄色对焦主框 */}
+            <div
+              className={`relative h-[72px] w-[72px] rounded-sm border-[1.8px] transition-opacity duration-300 ${
+                focusIndicator.locked
+                  ? 'border-amber-300 shadow-[0_0_12px_rgba(252,211,77,0.45)]'
+                  : 'border-amber-200/90'
+              }`}
+            >
+              <span className="absolute left-1/2 top-0 h-2 w-[1.5px] -translate-x-1/2 bg-amber-300" />
+              <span className="absolute bottom-0 left-1/2 h-2 w-[1.5px] -translate-x-1/2 bg-amber-300" />
+              <span className="absolute left-0 top-1/2 h-[1.5px] w-2 -translate-y-1/2 bg-amber-300" />
+              <span className="absolute right-0 top-1/2 h-[1.5px] w-2 -translate-y-1/2 bg-amber-300" />
+            </div>
+
+            {/* 侧边小太阳曝光滑轨（靠近屏幕右边缘时自动翻到左侧） */}
+            <div
+              onPointerDown={handleExposurePointerDown}
+              onPointerMove={handleExposurePointerMove}
+              onPointerUp={handleExposurePointerUp}
+              onPointerCancel={handleExposurePointerUp}
+              onClick={(e) => e.stopPropagation()}
+              role="slider"
+              aria-label="上下滑动调节曝光亮度"
+              aria-valuemin={minBias}
+              aria-valuemax={maxBias}
+              aria-valuenow={exposureBias}
+              className={`pointer-events-auto absolute top-1/2 flex h-28 w-10 -translate-y-1/2 touch-none flex-col items-center justify-center ${
+                placeSunLeft ? '-left-11' : '-right-11'
+              }`}
+            >
+              {/* 竖向细滑轨 */}
+              <div className="relative h-24 w-[2px] rounded-full bg-amber-300/45">
+                {/* 小太阳图标滑块 */}
+                <div
+                  className="absolute left-1/2 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-amber-300 shadow-[0_0_8px_rgba(252,211,77,0.65)] backdrop-blur-sm"
+                  style={{ top: `${sunTopPct}%` }}
+                >
+                  <svg
+                    className="h-4 w-4"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  >
+                    <circle cx="12" cy="12" r="4" />
+                    <line x1="12" y1="2" x2="12" y2="5" />
+                    <line x1="12" y1="19" x2="12" y2="22" />
+                    <line x1="4.93" y1="4.93" x2="7.05" y2="7.05" />
+                    <line x1="16.95" y1="16.95" x2="19.07" y2="19.07" />
+                    <line x1="2" y1="12" x2="5" y2="12" />
+                    <line x1="19" y1="12" x2="22" y2="12" />
+                    <line x1="4.93" y1="19.07" x2="7.05" y2="16.95" />
+                    <line x1="16.95" y1="7.05" x2="19.07" y2="4.93" />
+                  </svg>
+                </div>
+              </div>
+
+              {(isDraggingExposure || Math.abs(exposureBias) >= 0.1) && (
+                <span className="mt-1.5 whitespace-nowrap rounded-full bg-black/65 px-1.5 py-[1px] text-[10px] font-semibold tabular-nums text-amber-200">
+                  {exposureBias >= 0 ? `+${exposureBias.toFixed(1)}` : exposureBias.toFixed(1)}
+                </span>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        )
+      })()}
 
       {/* 隐藏离屏 Canvas，用于截取高清原图 */}
       <canvas ref={canvasRef} className="hidden" />
@@ -1119,6 +1233,23 @@ export default function CameraViewfinder({
             </svg>
             <span>{timerSeconds > 0 ? `${timerSeconds}s` : '定时'}</span>
           </button>
+
+          {Math.abs(exposureBias) >= 0.1 && (
+            <button
+              type="button"
+              onClick={() => {
+                resetExposure()
+                showToast('曝光已重置为 0.0')
+              }}
+              aria-label="重置曝光补偿"
+              className="pointer-events-auto flex h-7 items-center gap-1 rounded-full border border-amber-300/55 bg-amber-400/20 px-2.5 text-[11px] font-semibold tabular-nums text-amber-200 backdrop-blur-md active:scale-90"
+            >
+              <span>☀</span>
+              <span>
+                {exposureBias > 0 ? `+${exposureBias.toFixed(1)}` : exposureBias.toFixed(1)}
+              </span>
+            </button>
+          )}
         </div>
 
         {/* 端侧俯拍快速预警（零延迟陀螺仪判断） */}

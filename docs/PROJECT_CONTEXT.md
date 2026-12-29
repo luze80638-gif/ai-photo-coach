@@ -22,7 +22,8 @@
 - `src/components/LaunchScreen.jsx`：启动引导页（点击一次性解锁摄像头/陀螺仪/语音/全屏）
 - `src/components/CameraViewfinder.jsx`：全屏取景器主界面（HUD、快门、对焦框、AR 引导、对比图触发）
 - `src/components/ZoomControl.jsx`：iPhone 相机风格变焦组件（快捷圆钮 + 滑动展开 0.1x 刻度尺 + 松手自动收起）
-- `src/components/CompositionOverlay.jsx`：4 档构图参考线（九宫格/黄金比例/仅脚底线/关闭）+ 中央动态水平仪（端平 ≤ 1.5° 变绿）
+- `src/components/CompositionOverlay.jsx`：画幅遮罩（全屏/3:4/1:1）+ 4 档构图参考线（自动贴合画幅框）+ 中央 60/120fps 动态水平仪
+- `src/utils/aspectRatio.js`：画幅比例（全屏/3:4/1:1）与倒计时快门（关/3s/5s）持久化及裁切计算
 - `src/components/ArTargetBox.jsx`：大模型归一化坐标 `[x, y, w, h]` 圆角虚线对齐框（琥珀黄/翠绿）
 - `src/components/ComparisonModal.jsx`：拍前/拍后左右拼接对比相册（支持 iOS 长按存储到照片 & 一键下载）
 - `src/components/SettingsModal.jsx`：模型设置 + 屏幕指令字幕 3 档偏好（`仅静音/无语音包` / `始终关闭` / `始终显示`）

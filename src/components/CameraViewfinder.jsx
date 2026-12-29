@@ -15,7 +15,19 @@ import {
   loadApiConfig,
   saveApiConfig,
 } from '../utils/glmClient.js'
-import { speakDirectorScript, stopDirectorSpeech } from '../utils/speech.js'
+import {
+  playCountdownBeep,
+  speakDirectorScript,
+  stopDirectorSpeech,
+} from '../utils/speech.js'
+import {
+  ASPECT_MODES,
+  TIMER_MODES,
+  loadAspectMode,
+  loadTimerSeconds,
+  saveAspectMode,
+  saveTimerSeconds,
+} from '../utils/aspectRatio.js'
 import {
   captureSnapshotDataUrl,
   generateComparisonCollage,
@@ -76,9 +88,11 @@ export default function CameraViewfinder({
   const flashTimerRef = useRef(null)
   const toastTimerRef = useRef(null)
   const freezeTimerRef = useRef(null)
+  const countdownIntervalRef = useRef(null)
   const analyzingLockRef = useRef(false)
   const beforeShotRef = useRef(null)
   const digitalZoomRef = useRef(1)
+  const aspectModeRef = useRef('full')
   const ttsFallbackNotifiedRef = useRef(false)
   const lastPinchEndRef = useRef(0)
   const wasPinchingRef = useRef(false)
@@ -88,11 +102,14 @@ export default function CameraViewfinder({
   const [toastMessage, setToastMessage] = useState('')
   const [freezeFrameUrl, setFreezeFrameUrl] = useState(null)
 
-  // Stage 2：大模型配置、语音播报、字幕偏好、构图辅助线与水平仪偏好
+  // Stage 2：大模型配置、语音播报、字幕偏好、构图/水平仪/画幅/定时偏好
   const [apiConfig, setApiConfig] = useState(() => loadApiConfig())
   const [captionMode, setCaptionMode] = useState(() => loadCaptionMode())
   const [gridMode, setGridMode] = useState(() => loadGridMode())
   const [levelEnabled, setLevelEnabled] = useState(() => loadLevelEnabled())
+  const [aspectMode, setAspectMode] = useState(() => loadAspectMode())
+  const [timerSeconds, setTimerSeconds] = useState(() => loadTimerSeconds())
+  const [countdownLeft, setCountdownLeft] = useState(null)
   const [ttsFallbackActive, setTtsFallbackActive] = useState(false)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [voiceEnabled, setVoiceEnabled] = useState(true)
@@ -109,6 +126,7 @@ export default function CameraViewfinder({
   const [isComparisonOpen, setIsComparisonOpen] = useState(false)
 
   beforeShotRef.current = beforeShot
+  aspectModeRef.current = aspectMode
 
   const showToast = useCallback((message) => {
     setToastMessage(message)
@@ -261,6 +279,7 @@ export default function CameraViewfinder({
         maxHeight: 1280,
         quality: 0.9,
         digitalZoom: digitalZoomRef.current,
+        aspectMode: aspectModeRef.current,
       })
       if (snapshot) {
         setBeforeShot({
@@ -279,6 +298,9 @@ export default function CameraViewfinder({
       if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current)
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
       if (freezeTimerRef.current) window.clearTimeout(freezeTimerRef.current)
+      if (countdownIntervalRef.current) {
+        window.clearInterval(countdownIntervalRef.current)
+      }
       stopDirectorSpeech()
     }
   }, [])
@@ -301,7 +323,11 @@ export default function CameraViewfinder({
     recoverFromError,
   } = useDirectorStateMachine({
     enabled: isVideoReady,
-    paused: isSettingsOpen || isComparisonOpen || !hasApiAuth,
+    paused:
+      isSettingsOpen ||
+      isComparisonOpen ||
+      countdownLeft !== null ||
+      !hasApiAuth,
     autoEnabled: autoMode,
     lastResultStatus: analysisResult?.status || null,
     onAutoTrigger: () => {
@@ -343,6 +369,7 @@ export default function CameraViewfinder({
           maxHeight: 1280,
           quality: 0.9,
           digitalZoom: digitalZoomRef.current,
+          aspectMode: aspectModeRef.current,
         })
         if (snapshot) {
           setBeforeShot({
@@ -354,11 +381,12 @@ export default function CameraViewfinder({
       }
 
       try {
-        // 1. 离屏 Canvas 压缩抽帧（长边 640px, JPEG 0.65，同步当前变焦画面）
+        // 1. 离屏 Canvas 压缩抽帧（长边 640px, JPEG 0.65，同步当前变焦与画幅裁切）
         const frame = captureCompressedFrame(video, {
           maxSide: 640,
           quality: 0.65,
           digitalZoom: digitalZoomRef.current,
+          aspectMode: aspectModeRef.current,
         })
         setLastFrameKB(frame.sizeKB)
 
@@ -467,6 +495,30 @@ export default function CameraViewfinder({
     })
   }
 
+  const handleCycleAspectMode = () => {
+    const idx = ASPECT_MODES.findIndex((m) => m.id === aspectMode)
+    const next = ASPECT_MODES[(idx + 1) % ASPECT_MODES.length]
+    const saved = saveAspectMode(next.id)
+    setAspectMode(saved)
+    showToast(`画幅比例：${next.label}`)
+  }
+
+  const handleCycleTimer = () => {
+    const idx = TIMER_MODES.findIndex((m) => m.value === timerSeconds)
+    const next = TIMER_MODES[(idx + 1) % TIMER_MODES.length]
+    const saved = saveTimerSeconds(next.value)
+    setTimerSeconds(saved)
+    showToast(saved > 0 ? `倒计时快门：${saved} 秒` : '倒计时快门已关闭')
+  }
+
+  const cancelCountdown = useCallback(() => {
+    if (countdownIntervalRef.current) {
+      window.clearInterval(countdownIntervalRef.current)
+      countdownIntervalRef.current = null
+    }
+    setCountdownLeft(null)
+  }, [])
+
   const handleSaveSettings = (nextConfig) => {
     const saved = saveApiConfig(nextConfig)
     const savedCaptionMode = saveCaptionMode(nextConfig.captionMode)
@@ -530,6 +582,7 @@ export default function CameraViewfinder({
       maxHeight: 1280,
       quality: 0.9,
       digitalZoom: digitalZoomRef.current,
+      aspectMode: aspectModeRef.current,
     })
     if (snapshot) {
       setBeforeShot({
@@ -554,7 +607,7 @@ export default function CameraViewfinder({
     showToast('对比图已开始下载')
   }
 
-  const handleCapturePhoto = () => {
+  const executeCapturePhoto = useCallback(() => {
     const video = videoRef.current
     const canvas = canvasRef.current
 
@@ -570,8 +623,18 @@ export default function CameraViewfinder({
       setIsFlashing(false)
     }, 160)
 
-    canvas.width = video.videoWidth
-    canvas.height = video.videoHeight
+    const { sx, sy, sw, sh } = getZoomedSourceRect(
+      video.videoWidth,
+      video.videoHeight,
+      digitalZoomRef.current,
+      aspectModeRef.current,
+    )
+
+    // 按当前画幅比例精确输出高清成片分辨率
+    const targetLongSide = Math.max(video.videoWidth, video.videoHeight)
+    const outScale = targetLongSide / Math.max(sw, sh)
+    canvas.width = Math.max(1, Math.round(sw * outScale))
+    canvas.height = Math.max(1, Math.round(sh * outScale))
 
     const ctx = canvas.getContext('2d')
     if (!ctx) {
@@ -579,11 +642,6 @@ export default function CameraViewfinder({
       return
     }
 
-    const { sx, sy, sw, sh } = getZoomedSourceRect(
-      video.videoWidth,
-      video.videoHeight,
-      digitalZoomRef.current,
-    )
     ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height)
     const filename = `ai-photo-${formatTimestampPart()}.jpg`
 
@@ -612,6 +670,7 @@ export default function CameraViewfinder({
       maxHeight: 1280,
       quality: 0.92,
       digitalZoom: digitalZoomRef.current,
+      aspectMode: aspectModeRef.current,
     })
     const baseline = beforeShotRef.current
 
@@ -645,6 +704,48 @@ export default function CameraViewfinder({
     } else {
       showToast('照片已保存')
     }
+  }, [analysisResult, showToast])
+
+  const handleCapturePhoto = () => {
+    // 倒计时期间再次点击快门 -> 立即取消倒计时
+    if (countdownLeft !== null) {
+      cancelCountdown()
+      showToast('已取消倒计时')
+      return
+    }
+
+    if (timerSeconds <= 0) {
+      executeCapturePhoto()
+      return
+    }
+
+    // 启动 3s / 5s 倒计时快门
+    let remaining = timerSeconds
+    setCountdownLeft(remaining)
+    if (voiceEnabled) {
+      playCountdownBeep(remaining === 1)
+    }
+
+    if (countdownIntervalRef.current) {
+      window.clearInterval(countdownIntervalRef.current)
+    }
+
+    countdownIntervalRef.current = window.setInterval(() => {
+      remaining -= 1
+      if (remaining <= 0) {
+        if (countdownIntervalRef.current) {
+          window.clearInterval(countdownIntervalRef.current)
+          countdownIntervalRef.current = null
+        }
+        setCountdownLeft(null)
+        executeCapturePhoto()
+      } else {
+        setCountdownLeft(remaining)
+        if (voiceEnabled) {
+          playCountdownBeep(remaining === 1)
+        }
+      }
+    }, 1000)
   }
 
   // 四态防抖状态机 + 诊断结果 -> 顶部胶囊文案与双环快门配色
@@ -953,13 +1054,13 @@ export default function CameraViewfinder({
           </div>
         </div>
 
-        {/* 次级轻工具行（左上角）：一键开关水平仪，不挤压主顶部状态栏 */}
-        <div className="flex w-full items-center justify-start">
+        {/* 次级轻工具行（左上角）：水平仪 + 画幅比例 + 倒计时快门，紧凑不挤压主栏 */}
+        <div className="flex w-full flex-wrap items-center justify-start gap-1.5">
           <button
             type="button"
             onClick={handleToggleLevel}
             aria-label={levelEnabled ? '关闭水平仪' : '开启水平仪'}
-            className={`pointer-events-auto flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium backdrop-blur-md transition active:scale-90 ${
+            className={`pointer-events-auto flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium backdrop-blur-md transition active:scale-90 ${
               levelEnabled
                 ? 'border-emerald-400/45 bg-emerald-500/20 text-emerald-200'
                 : 'border-white/15 bg-black/45 text-zinc-400'
@@ -977,7 +1078,46 @@ export default function CameraViewfinder({
               <line x1="9" y1="12" x2="15" y2="12" />
               <line x1="18" y1="12" x2="22" y2="12" />
             </svg>
-            <span>{levelEnabled ? '水平仪 开' : '水平仪 关'}</span>
+            <span>{levelEnabled ? '水平仪' : '水平仪 关'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleCycleAspectMode}
+            aria-label="切换画幅比例"
+            className={`pointer-events-auto flex h-7 items-center rounded-full border px-2.5 text-[11px] font-medium tabular-nums backdrop-blur-md transition active:scale-90 ${
+              aspectMode !== 'full'
+                ? 'border-amber-300/50 bg-amber-400/20 text-amber-200'
+                : 'border-white/15 bg-black/45 text-white/85'
+            }`}
+          >
+            <span>{ASPECT_MODES.find((m) => m.id === aspectMode)?.label || '全屏'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleCycleTimer}
+            aria-label="切换倒计时快门"
+            className={`pointer-events-auto flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium tabular-nums backdrop-blur-md transition active:scale-90 ${
+              timerSeconds > 0
+                ? 'border-amber-300/50 bg-amber-400/20 text-amber-200'
+                : 'border-white/15 bg-black/45 text-zinc-300'
+            }`}
+          >
+            <svg
+              className="h-3.5 w-3.5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <circle cx="12" cy="13" r="8" />
+              <polyline points="12 9 12 13 14.5 14.5" />
+              <line x1="9" y1="2" x2="15" y2="2" />
+            </svg>
+            <span>{timerSeconds > 0 ? `${timerSeconds}s` : '定时'}</span>
           </button>
         </div>
 
@@ -1038,14 +1178,33 @@ export default function CameraViewfinder({
         )}
       </header>
 
-      {/* 构图参考线（九宫格/黄金比例）+ 中央 60/120fps 动态水平仪 + 底部 12% 脚底安全线 */}
+      {/* 画幅遮罩 + 构图参考线 + 中央 60/120fps 动态水平仪 + 底部 12% 脚底安全线 */}
       <CompositionOverlay
         gridMode={gridMode}
+        aspectMode={aspectMode}
         levelEnabled={levelEnabled}
         rollAngleRef={rollAngleRef}
         pitchBeta={pitchBeta}
         lastFrameKB={lastFrameKB}
       />
+
+      {/* 倒计时快门居中大号读秒遮罩 */}
+      {countdownLeft !== null && (
+        <div
+          aria-live="assertive"
+          className="pointer-events-none fixed inset-0 z-30 flex flex-col items-center justify-center"
+        >
+          <span
+            key={countdownLeft}
+            className="text-[108px] font-bold leading-none tabular-nums text-white drop-shadow-[0_6px_28px_rgba(0,0,0,0.8)]"
+          >
+            {countdownLeft}
+          </span>
+          <span className="mt-2 rounded-full bg-black/50 px-3 py-1 text-xs text-white/85 backdrop-blur-sm">
+            再次点击快门可取消
+          </span>
+        </div>
+      )}
 
       {/* iPhone 相机风格变焦刻度盘（快捷圆钮 + 按住左右滑动展开刻度尺 + 自动切镜头） */}
       <ZoomControl
@@ -1093,16 +1252,24 @@ export default function CameraViewfinder({
           </button>
         </div>
 
-        {/* 正下方：双环状态快门按钮 */}
+        {/* 正下方：双环状态快门按钮（倒计时中变为红色方块一键取消） */}
         <div className="flex items-center justify-center">
           <button
             type="button"
             onClick={handleCapturePhoto}
             disabled={!isVideoReady}
-            aria-label="拍照并保存"
-            className={`flex h-[68px] w-[68px] items-center justify-center rounded-full border-[3.5px] p-[5px] transition-all duration-200 active:scale-90 disabled:opacity-50 ${statusInfo.shutterRingClass}`}
+            aria-label={countdownLeft !== null ? '取消倒计时拍照' : '拍照并保存'}
+            className={`flex h-[68px] w-[68px] items-center justify-center rounded-full border-[3.5px] p-[5px] transition-all duration-200 active:scale-90 disabled:opacity-50 ${
+              countdownLeft !== null
+                ? 'border-rose-400 bg-rose-500/20 shadow-[0_0_24px_rgba(251,113,133,0.6)]'
+                : statusInfo.shutterRingClass
+            }`}
           >
-            <span className="block h-full w-full rounded-full bg-white" />
+            {countdownLeft !== null ? (
+              <span className="block h-6 w-6 rounded-md bg-rose-400" />
+            ) : (
+              <span className="block h-full w-full rounded-full bg-white" />
+            )}
           </button>
         </div>
 

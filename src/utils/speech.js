@@ -97,6 +97,37 @@ export function playSoftDirectorCue(isReady = false) {
   }
 }
 
+/**
+ * 倒计时快门每秒轻滴答提示音（最后 1 秒音调略高提醒准备定格）
+ */
+export function playCountdownBeep(isFinal = false) {
+  try {
+    const ctx = getAudioContext()
+    if (!ctx) return
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {})
+    }
+
+    const now = ctx.currentTime
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+
+    osc.type = 'sine'
+    osc.frequency.setValueAtTime(isFinal ? 987.77 : 659.25, now)
+
+    gain.gain.setValueAtTime(0.001, now)
+    gain.gain.exponentialRampToValueAtTime(0.14, now + 0.015)
+    gain.gain.exponentialRampToValueAtTime(0.001, now + (isFinal ? 0.18 : 0.11))
+
+    osc.connect(gain)
+    gain.connect(ctx.destination)
+    osc.start(now)
+    osc.stop(now + (isFinal ? 0.2 : 0.13))
+  } catch {
+    // 非阻塞
+  }
+}
+
 function clearTimers() {
   if (fallbackTimerId) {
     window.clearTimeout(fallbackTimerId)

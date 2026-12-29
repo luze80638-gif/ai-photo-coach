@@ -1,3 +1,5 @@
+import { computeCroppedSourceRect } from './aspectRatio.js'
+
 /**
  * 拍前 / 拍后左右拼接对比图生成工具（Stage 3）
  * 利用离屏 Canvas 将初始画面（调整前）与快门成片（AI 指导后）左右拼接，
@@ -63,31 +65,32 @@ function drawLabelPill(ctx, text, x, y, bgColor, textColor) {
 }
 
 /**
- * 截取当前视频帧为快照 DataURL（用于保存“调整前”初始帧与“调整后”成片，支持同步数字变焦裁切）
+ * 截取当前视频帧为快照 DataURL（用于保存“调整前”初始帧与“调整后”成片，支持同步数字变焦与画幅裁切）
  */
 export function captureSnapshotDataUrl(
   video,
-  { maxHeight = 1280, quality = 0.9, digitalZoom = 1 } = {},
+  { maxHeight = 1280, quality = 0.9, digitalZoom = 1, aspectMode = 'full' } = {},
 ) {
   if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
     return null
   }
 
-  const scale = video.videoHeight > maxHeight ? maxHeight / video.videoHeight : 1
-  const w = Math.max(1, Math.round(video.videoWidth * scale))
-  const h = Math.max(1, Math.round(video.videoHeight * scale))
+  const { sx, sy, sw, sh } = computeCroppedSourceRect(
+    video.videoWidth,
+    video.videoHeight,
+    digitalZoom,
+    aspectMode,
+  )
+
+  const scale = sh > maxHeight ? maxHeight / sh : 1
+  const w = Math.max(1, Math.round(sw * scale))
+  const h = Math.max(1, Math.round(sh * scale))
 
   const canvas = document.createElement('canvas')
   canvas.width = w
   canvas.height = h
   const ctx = canvas.getContext('2d')
   if (!ctx) return null
-
-  const safeZoom = Math.max(1, Number(digitalZoom) || 1)
-  const sw = video.videoWidth / safeZoom
-  const sh = video.videoHeight / safeZoom
-  const sx = (video.videoWidth - sw) / 2
-  const sy = (video.videoHeight - sh) / 2
 
   ctx.drawImage(video, sx, sy, sw, sh, 0, 0, w, h)
   return canvas.toDataURL('image/jpeg', quality)

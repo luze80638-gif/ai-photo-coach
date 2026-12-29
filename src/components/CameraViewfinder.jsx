@@ -22,7 +22,11 @@ import {
 } from '../utils/comparisonCollage.js'
 import ArTargetBox from './ArTargetBox.jsx'
 import ComparisonModal from './ComparisonModal.jsx'
-import SettingsModal from './SettingsModal.jsx'
+import SettingsModal, {
+  CAPTION_MODES,
+  loadCaptionMode,
+  saveCaptionMode,
+} from './SettingsModal.jsx'
 
 function formatTimestampPart() {
   const now = new Date()
@@ -73,8 +77,10 @@ export default function CameraViewfinder({
   const [isFlashing, setIsFlashing] = useState(false)
   const [toastMessage, setToastMessage] = useState('')
 
-  // Stage 2：大模型配置、语音播报、分析状态与结果
+  // Stage 2：大模型配置、语音播报、字幕偏好、分析状态与结果
   const [apiConfig, setApiConfig] = useState(() => loadApiConfig())
+  const [captionMode, setCaptionMode] = useState(() => loadCaptionMode())
+  const [ttsFallbackActive, setTtsFallbackActive] = useState(false)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [voiceEnabled, setVoiceEnabled] = useState(true)
   const [autoMode, setAutoMode] = useState(true)
@@ -306,11 +312,15 @@ export default function CameraViewfinder({
           speakDirectorScript(result.voice_script, {
             enabled: true,
             isReady: result.status === 'ready_to_shoot',
-            onStart: () => setIsSpeaking(true),
+            onStart: () => {
+              setIsSpeaking(true)
+              setTtsFallbackActive(false)
+            },
             onFallbackCue: () => {
+              setTtsFallbackActive(true)
               if (!ttsFallbackNotifiedRef.current) {
                 ttsFallbackNotifiedRef.current = true
-                showToast('系统缺少中文语音包，已改用提示音+字幕提示')
+                showToast('系统缺少中文语音包，已改用提示音提示')
               }
             },
             onEnd: () => {
@@ -372,9 +382,13 @@ export default function CameraViewfinder({
 
   const handleSaveSettings = (nextConfig) => {
     const saved = saveApiConfig(nextConfig)
+    const savedCaptionMode = saveCaptionMode(nextConfig.captionMode)
     setApiConfig(saved)
+    setCaptionMode(savedCaptionMode)
     setAnalysisError(null)
-    showToast(`已切换模型：${saved.model}`)
+    const modeLabel =
+      CAPTION_MODES.find((m) => m.id === savedCaptionMode)?.label || ''
+    showToast(`配置已保存 · 字幕：${modeLabel}`)
   }
 
   const handleReplayVoice = () => {
@@ -387,8 +401,12 @@ export default function CameraViewfinder({
     speakDirectorScript(analysisResult.voice_script, {
       enabled: true,
       isReady: analysisResult.status === 'ready_to_shoot',
-      onStart: () => setIsSpeaking(true),
+      onStart: () => {
+        setIsSpeaking(true)
+        setTtsFallbackActive(false)
+      },
       onFallbackCue: () => {
+        setTtsFallbackActive(true)
         showToast('当前浏览器无中文语音包，已播放提示音')
       },
       onEnd: () => {
@@ -622,6 +640,14 @@ export default function CameraViewfinder({
   const latestThumbUrl =
     comparisonRecords[0]?.collageUrl || beforeShot?.imageUrl || null
 
+  // 字幕显示策略：默认仅在静音或缺少语音包时显示，也可在设置中自定义为“始终关闭”或“始终显示”
+  const shouldShowCaption = Boolean(
+    analysisResult?.hud_text &&
+      !analysisError &&
+      (captionMode === 'always' ||
+        (captionMode === 'fallback' && (!voiceEnabled || ttsFallbackActive))),
+  )
+
   return (
     <div
       ref={viewfinderRef}
@@ -721,8 +747,14 @@ export default function CameraViewfinder({
             </button>
           </div>
 
-          {/* 中间：状态指示胶囊（稳定读秒时底部附带细进度条） */}
-          <div className="relative flex min-w-0 items-center gap-2 overflow-hidden rounded-full border border-white/15 bg-black/45 px-3.5 py-1.5 backdrop-blur-md">
+          {/* 中间：状态指示胶囊（点击可重播上一句 AI 语音；稳定读秒时底部附带细进度条） */}
+          <button
+            type="button"
+            onClick={handleReplayVoice}
+            disabled={!analysisResult?.voice_script}
+            title={analysisResult?.voice_script ? '点击重播上一句语音指挥' : undefined}
+            className="pointer-events-auto relative flex min-w-0 items-center gap-2 overflow-hidden rounded-full border border-white/15 bg-black/45 px-3.5 py-1.5 backdrop-blur-md active:scale-95 disabled:active:scale-100"
+          >
             <span className={`h-2 w-2 shrink-0 rounded-full ${statusInfo.dotClass}`} />
             <span className="truncate text-xs font-medium text-white/95">
               {statusInfo.label}
@@ -736,7 +768,7 @@ export default function CameraViewfinder({
                   style={{ width: `${Math.round(stabilizeProgress * 100)}%` }}
                 />
               )}
-          </div>
+          </button>
 
           {/* 右侧：实时审美评分 + 多镜头切换（安卓/鸿蒙多摄兼容） + API 设置按钮 */}
           <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
@@ -796,21 +828,21 @@ export default function CameraViewfinder({
           </div>
         )}
 
-        {/* 悬浮指令胶囊（每次只显示 1 条 ≤12 字的行动指令，点击可重播语音） */}
-        {analysisResult?.hud_text && !analysisError && (
+        {/* 精简悬浮指令字幕（默认开启语音时隐藏，仅在静音/缺少语音包或用户设为始终显示时出现） */}
+        {shouldShowCaption && (
           <button
             type="button"
             onClick={handleReplayVoice}
-            className="pointer-events-auto flex max-w-[90vw] items-center gap-2 rounded-2xl border border-white/20 bg-black/55 px-4 py-2.5 text-center shadow-lg backdrop-blur-md active:scale-95"
+            className="pointer-events-auto flex max-w-[88vw] items-center gap-1.5 rounded-full border border-white/20 bg-black/55 px-3.5 py-1.5 text-center shadow-lg backdrop-blur-md active:scale-95"
           >
             <span
-              className={`h-2 w-2 shrink-0 rounded-full ${
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                 analysisResult.status === 'ready_to_shoot'
                   ? 'bg-emerald-400'
                   : 'bg-amber-400'
               }`}
             />
-            <span className="text-sm font-semibold tracking-wide text-white">
+            <span className="truncate text-xs font-medium tracking-wide text-white">
               {analysisResult.hud_text}
             </span>
           </button>
@@ -1016,10 +1048,11 @@ export default function CameraViewfinder({
         }`}
       />
 
-      {/* 模型设置弹窗 */}
+      {/* 模型与字幕设置弹窗 */}
       {isSettingsOpen && (
         <SettingsModal
           config={apiConfig}
+          captionMode={captionMode}
           onSave={handleSaveSettings}
           onClose={() => setIsSettingsOpen(false)}
         />

@@ -5,10 +5,42 @@ import {
   FREE_GLM_MODELS,
 } from '../utils/glmClient.js'
 
-export default function SettingsModal({ config, onSave, onClose }) {
+const CAPTION_MODE_STORAGE_KEY = 'ai_photo_coach_caption_mode_v1'
+
+export const CAPTION_MODES = [
+  { id: 'fallback', label: '仅静音/无语音包' },
+  { id: 'off', label: '始终关闭' },
+  { id: 'always', label: '始终显示' },
+]
+
+export function loadCaptionMode() {
+  try {
+    const saved = window.localStorage.getItem(CAPTION_MODE_STORAGE_KEY)
+    if (saved === 'fallback' || saved === 'off' || saved === 'always') {
+      return saved
+    }
+  } catch {
+    // 忽略无痕模式存储限制
+  }
+  return 'fallback'
+}
+
+export function saveCaptionMode(mode) {
+  const valid =
+    mode === 'fallback' || mode === 'off' || mode === 'always' ? mode : 'fallback'
+  try {
+    window.localStorage.setItem(CAPTION_MODE_STORAGE_KEY, valid)
+  } catch {
+    // 忽略无痕模式存储限制
+  }
+  return valid
+}
+
+export default function SettingsModal({ config, captionMode, onSave, onClose }) {
   const [apiKey, setApiKey] = useState(config.apiKey || '')
   const [model, setModel] = useState(config.model || DEFAULT_MODEL)
   const [apiUrl, setApiUrl] = useState(config.apiUrl || DEFAULT_API_URL)
+  const [nextCaptionMode, setNextCaptionMode] = useState(captionMode || 'fallback')
   const [showKey, setShowKey] = useState(false)
 
   const handleSubmit = (e) => {
@@ -17,6 +49,7 @@ export default function SettingsModal({ config, onSave, onClose }) {
       apiKey: apiKey.trim(),
       model: model.trim() || DEFAULT_MODEL,
       apiUrl: apiUrl.trim() || DEFAULT_API_URL,
+      captionMode: nextCaptionMode,
     })
     onClose()
   }
@@ -24,13 +57,14 @@ export default function SettingsModal({ config, onSave, onClose }) {
   const handleReset = () => {
     setModel(DEFAULT_MODEL)
     setApiUrl(DEFAULT_API_URL)
+    setNextCaptionMode('fallback')
   }
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="大模型 API 设置"
+      aria-label="大模型与界面设置"
       className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 px-5 backdrop-blur-md"
       onClick={onClose}
     >
@@ -40,7 +74,7 @@ export default function SettingsModal({ config, onSave, onClose }) {
       >
         <div className="mb-4 flex items-center justify-between">
           <div>
-            <h2 className="text-base font-semibold text-white">智谱 GLM 模型设置</h2>
+            <h2 className="text-base font-semibold text-white">AI 导演与模型设置</h2>
             <p className="mt-0.5 text-[11px] text-zinc-400">
               {import.meta.env.PROD
                 ? '公网部署已配置云端 Key 时可留空，填写则优先使用自定义 Key'
@@ -58,6 +92,35 @@ export default function SettingsModal({ config, onSave, onClose }) {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {/* 屏幕指令字幕偏好 */}
+          <div>
+            <label className="mb-1.5 flex items-center justify-between text-xs font-medium text-zinc-200">
+              <span>屏幕指令字幕</span>
+              <span className="text-[11px] font-normal text-zinc-400">
+                默认开语音时隐藏不挡画面
+              </span>
+            </label>
+            <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-white/10 bg-black/45 p-1">
+              {CAPTION_MODES.map((item) => {
+                const active = nextCaptionMode === item.id
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setNextCaptionMode(item.id)}
+                    className={`rounded-xl px-2 py-2 text-[11px] font-medium transition ${
+                      active
+                        ? 'bg-white text-zinc-950 shadow-sm'
+                        : 'text-zinc-300 hover:text-white'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
           {/* API Key */}
           <div>
             <label className="mb-1.5 flex items-center justify-between text-xs font-medium text-zinc-200">

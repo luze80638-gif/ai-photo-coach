@@ -2,10 +2,20 @@
  * 应用版本号与更新公告配置（每次 Git 迭代同步更新）
  */
 
-export const APP_VERSION = 'v1.5.0'
+export const APP_VERSION = 'v1.6.0'
 export const LAST_SEEN_VERSION_KEY = 'ai_photo_coach_last_seen_version_v1'
 
 export const CHANGELOG = [
+  {
+    version: 'v1.6.0',
+    date: '2026-12-29',
+    title: '半透明人像 Pose 摆姿线框模板上线',
+    highlights: [
+      '精选 6 款高频出片摆姿线框（全身显腿长 / 街拍回眸 / 半身日常 / 咖啡馆坐姿 / 氛围特写 / 双人合照），自动贴合当前画幅且不拍入成片',
+      '支持一键左右镜像翻转线框，轻松适配现场不同方向光线与背景',
+      'AI 导演端云协同联动：选中 Pose 模板后，GLM 将顺着目标姿势提供针对性微调指导',
+    ],
+  },
   {
     version: 'v1.5.0',
     date: '2026-12-29',

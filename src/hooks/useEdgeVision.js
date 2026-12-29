@@ -250,7 +250,7 @@ export function useEdgeVision({
    * 供 GLM 诊断调用：将最新端侧光影 + 人体关键点 + 陀螺仪数据拼成结构化端云协同描述
    */
   const buildTelemetryForGLM = useCallback(
-    ({ tiltInfo, rollDeg, zoom, aspectMode }) => {
+    ({ tiltInfo, rollDeg, zoom, aspectMode, poseTemplate = null }) => {
       const snap = latestMetricsRef.current
       const isFresh = Date.now() - snap.updatedAt < 4000
       return formatEdgeTelemetryForGLM({
@@ -260,6 +260,7 @@ export function useEdgeVision({
         aspectMode,
         lighting: isFresh ? snap.lighting : null,
         pose: isFresh ? snap.pose : null,
+        poseTemplate,
       })
     },
     [],

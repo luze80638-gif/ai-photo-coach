@@ -38,6 +38,15 @@ import {
 } from '../utils/comparisonCollage.js'
 import ArTargetBox from './ArTargetBox.jsx'
 import ComparisonModal from './ComparisonModal.jsx'
+import PoseTemplateOverlay from './PoseTemplateOverlay.jsx'
+import PosePickerBar from './PosePickerBar.jsx'
+import {
+  getPoseTemplateById,
+  loadPoseMirrored,
+  loadPoseTemplateId,
+  savePoseMirrored,
+  savePoseTemplateId,
+} from '../constants/poseTemplates.js'
 import CompositionOverlay, {
   GRID_MODES,
   loadGridMode,
@@ -121,6 +130,9 @@ export default function CameraViewfinder({
   const [aspectMode, setAspectMode] = useState(() => loadAspectMode())
   const [timerSeconds, setTimerSeconds] = useState(() => loadTimerSeconds())
   const [countdownLeft, setCountdownLeft] = useState(null)
+  const [activePoseId, setActivePoseId] = useState(() => loadPoseTemplateId())
+  const [poseMirrored, setPoseMirrored] = useState(() => loadPoseMirrored())
+  const [isPosePickerOpen, setIsPosePickerOpen] = useState(false)
   const [ttsFallbackActive, setTtsFallbackActive] = useState(false)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [voiceEnabled, setVoiceEnabled] = useState(true)
@@ -246,7 +258,13 @@ export default function CameraViewfinder({
     },
   })
 
+  const activePoseTemplate = getPoseTemplateById(activePoseId)
+
   const handleViewfinderTap = (e) => {
+    if (isPosePickerOpen) {
+      setIsPosePickerOpen(false)
+      return
+    }
     if (isSettingsOpen || isComparisonOpen || isPinching || isDraggingExposure) return
     if (Date.now() - lastPinchEndRef.current < 350) return
     if (e.target !== videoRef.current) return
@@ -476,16 +494,18 @@ export default function CameraViewfinder({
         })
         setLastFrameKB(frame.sizeKB)
 
-        // 2. 调用智谱免费 GLM 视觉模型（端云协同：携带陀螺仪倾角 + 端侧光影与人体关键点量化数据）
+        // 2. 调用智谱免费 GLM 视觉模型（端云协同：携带陀螺仪倾角 + 端侧光影/骨骼 + 目标 Pose 模板）
         const tiltInfo = getTiltInfo()
-        const edgeTelemetry = edgeVisionEnabled
-          ? buildTelemetryForGLM({
-              tiltInfo,
-              rollDeg: rollAngleRef.current,
-              zoom,
-              aspectMode: aspectModeRef.current,
-            })
-          : ''
+        const edgeTelemetry =
+          edgeVisionEnabled || activePoseTemplate
+            ? buildTelemetryForGLM({
+                tiltInfo,
+                rollDeg: rollAngleRef.current,
+                zoom,
+                aspectMode: aspectModeRef.current,
+                poseTemplate: activePoseTemplate,
+              })
+            : ''
 
         const result = await analyzePortraitFrame({
           imageDataUrl: frame.dataUrl,
@@ -547,6 +567,7 @@ export default function CameraViewfinder({
       enterAnalyzing,
       getTiltInfo,
       edgeVisionEnabled,
+      activePoseTemplate,
       buildTelemetryForGLM,
       rollAngleRef,
       zoom,
@@ -610,6 +631,21 @@ export default function CameraViewfinder({
     const saved = saveTimerSeconds(next.value)
     setTimerSeconds(saved)
     showToast(saved > 0 ? `倒计时快门：${saved} 秒` : '倒计时快门已关闭')
+  }
+
+  const handleSelectPose = (poseId) => {
+    const saved = savePoseTemplateId(poseId)
+    setActivePoseId(saved)
+    const tpl = getPoseTemplateById(saved)
+    showToast(tpl ? `摆姿模板：${tpl.name}` : '已关闭摆姿模板')
+  }
+
+  const handleTogglePoseMirror = () => {
+    setPoseMirrored((prev) => {
+      const next = savePoseMirrored(!prev)
+      showToast(next ? '摆姿线框已镜像翻转' : '摆姿线框已恢复默认方向')
+      return next
+    })
   }
 
   const cancelCountdown = useCallback(() => {
@@ -1273,6 +1309,34 @@ export default function CameraViewfinder({
             <span>{timerSeconds > 0 ? `${timerSeconds}s` : '定时'}</span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => setIsPosePickerOpen((prev) => !prev)}
+            aria-label="选择人像 Pose 摆姿线框模板"
+            className={`pointer-events-auto flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium backdrop-blur-md transition active:scale-90 ${
+              activePoseTemplate || isPosePickerOpen
+                ? 'border-amber-300/55 bg-amber-400/20 text-amber-200'
+                : 'border-white/15 bg-black/45 text-zinc-300'
+            }`}
+          >
+            <svg
+              className="h-3.5 w-3.5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <circle cx="12" cy="5" r="2.5" />
+              <path d="M12 8v5" />
+              <path d="M8.5 11l3.5-1.5 3.5 1.5" />
+              <path d="M12 13l-2.5 7" />
+              <path d="M12 13l3 7" />
+            </svg>
+            <span>{activePoseTemplate ? activePoseTemplate.name : '姿势'}</span>
+          </button>
+
           {Math.abs(exposureBias) >= 0.1 && (
             <button
               type="button"
@@ -1371,6 +1435,13 @@ export default function CameraViewfinder({
         }
       />
 
+      {/* 半透明人像 Pose 摆姿线框模板叠层（自动贴合当前画幅，不拍入成片） */}
+      <PoseTemplateOverlay
+        template={activePoseTemplate}
+        mirrored={poseMirrored}
+        aspectMode={aspectMode}
+      />
+
       {/* 倒计时快门居中大号读秒遮罩 */}
       {countdownLeft !== null && (
         <div
@@ -1389,19 +1460,29 @@ export default function CameraViewfinder({
         </div>
       )}
 
-      {/* iPhone 相机风格变焦刻度盘（快捷圆钮 + 按住左右滑动展开刻度尺 + 自动切镜头） */}
-      <ZoomControl
-        zoom={zoom}
-        minZoom={minZoom}
-        maxZoom={maxZoom}
-        presets={zoomPresets}
-        isPinching={isPinching}
-        isSwitchingLens={isSwitchingCamera}
-        activeLensLabel={activeLensLabel}
-        onSelectPreset={selectPresetZoom}
-        onSlideZoom={setZoomSmooth}
-        onDragStateChange={setIsDialDragging}
-      />
+      {/* 底部交互条：打开摆姿选择条时展示 PosePickerBar，否则展示 iPhone 变焦刻度盘 */}
+      {isPosePickerOpen ? (
+        <PosePickerBar
+          activePoseId={activePoseId}
+          mirrored={poseMirrored}
+          onSelectPose={handleSelectPose}
+          onToggleMirror={handleTogglePoseMirror}
+          onClose={() => setIsPosePickerOpen(false)}
+        />
+      ) : (
+        <ZoomControl
+          zoom={zoom}
+          minZoom={minZoom}
+          maxZoom={maxZoom}
+          presets={zoomPresets}
+          isPinching={isPinching}
+          isSwitchingLens={isSwitchingCamera}
+          activeLensLabel={activeLensLabel}
+          onSelectPreset={selectPresetZoom}
+          onSlideZoom={setZoomSmooth}
+          onDragStateChange={setIsDialDragging}
+        />
+      )}
 
       {/* 底部操作区：左（对比相册缩略图） / 中（双环状态快门） / 右（手动 AI 诊断） */}
       <div

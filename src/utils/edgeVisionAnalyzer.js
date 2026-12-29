@@ -319,6 +319,7 @@ export function formatEdgeTelemetryForGLM({
   aspectMode,
   lighting,
   pose,
+  poseTemplate = null,
 }) {
   const parts = []
 
@@ -333,6 +334,12 @@ export function formatEdgeTelemetryForGLM({
   const aspectLabel =
     ASPECT_MODES.find((m) => m.id === aspectMode)?.label || '全屏'
   parts.push(`当前参数：${aspectLabel}画幅，${Number(zoom || 1).toFixed(1)}× 变焦`)
+
+  if (poseTemplate) {
+    parts.push(
+      `目标摆姿模板：「${poseTemplate.name}」（导演请顺着该模板指导，要点：${poseTemplate.directorHint}）`,
+    )
+  }
 
   if (pose?.hasPerson) {
     const poseBits = [`端侧骨骼识别到${pose.framingType}（人物水平${pose.horizontalPosition}）`]

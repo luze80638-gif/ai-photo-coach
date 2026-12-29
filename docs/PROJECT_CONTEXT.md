@@ -1,0 +1,42 @@
+# 项目现状与架构速查（Project Context）
+
+> 本文档为跨会话开发记忆库的一部分。新对话开始时，先阅读 `docs/` 下三个文档即可快速恢复全部工程上下文。
+
+## 1. 项目简介
+**AI 实时人像摄影指导助手（Web / PWA 跨端版）**
+运行在手机浏览器中的“实时 AI 摄影导演”：在人像取景阶段结合手机陀螺仪传感器与视觉大模型，实时评估人物构图与面部光影，通过极简 HUD、AR 对齐虚线框与中文语音外放同步指导调整机位与姿态。
+
+## 2. 技术栈与线上部署
+- **前端**：React 19 + Vite 6 + Tailwind CSS v4
+- **本地 HTTPS**：`@vitejs/plugin-basic-ssl`（`vite.config.js` 开启 `host: true, https: true` 并配置 `/api/glm` 开发代理）
+- **云端部署**：Cloudflare Pages（自动监听 GitHub `main` 分支部署）
+  - **公开仓库**：`https://github.com/luze80638-gif/ai-photo-coach`
+  - **永久公网 HTTPS**：`https://ai-photo-coach-3d8.pages.dev`
+- **服务端边缘代理**：`functions/api/glm.js`（Cloudflare Pages Functions / 兼顾 EdgeOne Pages 规范）
+  - 从云端环境变量 `GLM_API_KEY` 读取密钥并转发至智谱开放平台 `https://open.bigmodel.cn/api/paas/v4/chat/completions`（默认免费视觉模型 `glm-4v-flash`，支持切换 `glm-4.6v-flash`）
+  - 本地开发密钥存放在 `.env.local`（已被 `.gitignore` 严格忽略，不入库）
+
+## 3. 核心目录结构
+- `functions/api/glm.js`：云端同源代理函数（保护 API Key + 消除移动端 CORS）
+- `src/App.jsx`：顶层权限启动流转、多摄像头流生命周期与切镜头调度
+- `src/components/LaunchScreen.jsx`：启动引导页（点击一次性解锁摄像头/陀螺仪/语音/全屏）
+- `src/components/CameraViewfinder.jsx`：全屏取景器主界面（HUD、快门、对焦框、AR 引导、对比图触发）
+- `src/components/ZoomControl.jsx`：iPhone 相机风格变焦组件（快捷圆钮 + 滑动展开 0.1x 刻度尺 + 松手自动收起）
+- `src/components/ArTargetBox.jsx`：大模型归一化坐标 `[x, y, w, h]` 圆角虚线对齐框（琥珀黄/翠绿）
+- `src/components/ComparisonModal.jsx`：拍前/拍后左右拼接对比相册（支持 iOS 长按存储到照片 & 一键下载）
+- `src/components/SettingsModal.jsx`：模型设置 + 屏幕指令字幕 3 档偏好（`仅静音/无语音包` / `始终关闭` / `始终显示`）
+- `src/components/PortraitLockOverlay.jsx`：移动端横屏拦截提示遮罩（兜底 iOS Safari 不支持 JS 锁屏）
+- `src/components/InAppBrowserGuard.jsx`：微信/QQ/微博/抖音等内置浏览器拦截引导页
+- `src/hooks/useDirectorStateMachine.js`：四态防抖状态机（`MOVING` → 静止 1s `STABILIZING` → `ANALYZING` → 语音+3.5s `COOLDOWN`）与端侧俯拍预警（`15° <= beta <= 72°`）
+- `src/hooks/useCameraZoom.js`：硬件变焦优先 + 数字裁剪兜底 + 多后置物理镜头按焦段自动防抖切换
+- `src/hooks/useCameraFocus.js`：连续自动对焦（AF-C）+ 精确扣减 `object-cover` 与 `digitalZoom` 偏移的点击区域对焦
+- `src/utils/permissions.js`：跨端硬件权限解锁、后置镜头角色归类（超广角/主摄/长焦）与流切换
+- `src/utils/frameCapture.js`：离屏 Canvas 长边 640px / JPEG 0.65 无感压缩抽帧（同步变焦裁剪）
+- `src/utils/comparisonCollage.js`：Canvas 左右拼接对比图生成（调整前 vs AI 指导后）
+- `src/utils/glmClient.js`：GLM 导演 Prompt 封装、同源代理路由与容错 JSON 解析
+- `src/utils/speech.js`：Web Speech API 中文语音播报 + 国产安卓/鸿蒙无 TTS 时的 Web Audio 双音提示音兜底
+
+## 4. 三端浏览器（iOS / Android / 鸿蒙）核心备忘
+1. **iOS Safari**：`<video>` 必须同时具备 `autoPlay`、`playsInline`、`muted` 与 `webkit-playsinline`；陀螺仪 `requestPermission()` 与 `speechSynthesis` 解锁必须在点击手势同步阶段触发；WebKit 暂不支持网页原生锁屏与 `pointsOfInterest` 硬件定点对焦，均已做优雅降级。
+2. **Android / 华为鸿蒙**：部分国产机型精简 Google TTS 导致 `speechSynthesis` 无声（已做 1.6s 看门狗 + Web Audio 提示音兜底）；多摄机型需先停止旧轨再切新镜头避免占用报错；部分机型 `devicemotion.acceleration` 为 `null`（已做 `accelerationIncludingGravity` 差分兜底）。
+3. **部署踩坑记录**：EdgeOne Pages 免费默认域名 `*.edgeone.dev` 需带 3 小时时效签名参数（否则报 401 `eo_time missing`），故已迁移至 Cloudflare Pages 免费永久免 Token 访问。

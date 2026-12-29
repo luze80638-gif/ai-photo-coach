@@ -1,0 +1,18 @@
+# 开发迭代日志（Dev Log）
+
+> 每次完成功能改版或 Bug 修复并推送 Git 后，在此追加一条简洁记录，与 Git commit 保持同步。
+
+## 2026-12-27 ~ 2026-12-28：Stage 1 ~ Stage 3 与跨端上线
+- **Stage 1（骨架与相机预览）**：初始化 Vite + React + Tailwind + `@vitejs/plugin-basic-ssl`，完成权限解锁引导页、全屏后置取景、底部 12% 脚底安全线与快门高清下载。
+- **竖屏保护**：新增 `PortraitLockOverlay` 横屏提示遮罩，并在支持设备上尝试调用 `screen.orientation.lock('portrait')`。
+- **Stage 2（免费 GLM 与语音导演）**：接入智谱免费 `glm-4v-flash`（内置导演 System Prompt 与 640px 压缩抽帧），完成顶部状态/评分 HUD、双环快门状态色与中文语音播报。
+- **Stage 3（四态防抖、AR 框与对比相册）**：实现 `MOVING / STABILIZING / ANALYZING / COOLDOWN` 四态状态机、端侧 `beta` 俯拍预警、AR 归一化目标对齐虚线框，以及拍前/拍后左右拼接对比相册（支持 iOS 长按存相册）。
+- **混合缩放初版**：加入双指捏合缩放与变焦裁切同步（预览、成片、对比图与 AI 抽帧全一致）。
+- **跨端兼容与公网代理**（`77e2b38`）：新增微信等内置浏览器拦截页、多后置镜头切换、安卓/鸿蒙全屏锁竖屏、国产机型 TTS 提示音兜底、`accelerationIncludingGravity` 兼容及云端边缘代理 `functions/api/glm.js`，首次推送至 GitHub。
+
+## 2026-12-29：公网部署迁移与相机体验迭代
+- **公网免费永久部署**：排查 EdgeOne 默认域名 401（3 小时 `eo_time` 预览限制），迁移并成功部署至 Cloudflare Pages（`https://ai-photo-coach-3d8.pages.dev`），端到端验证 `/api/glm` 返回 HTTP 200。
+- **自动对焦与点击区域对焦**（`5e1b5f2`）：新增 `useCameraFocus.js`，开启硬件连续自动对焦（AF-C）与点击取景画面定点对焦（扣减 `object-cover` 与 `digitalZoom` 偏移），叠加动态黄色对焦框。
+- **精简字幕与自定义设置**（`0aeba04`）：默认开启语音时隐藏悬浮字幕胶囊不挡取景视野，并在设置弹窗中新增 3 档字幕自定义（`仅静音/无语音包`、`始终关闭`、`始终显示`）；点击顶部状态胶囊可重播语音。
+- **苹果相机滑动刻度盘 + 自动切镜头**（`5147bfc`）：新增 `ZoomControl.jsx`（默认快捷圆钮、按住左右滑动展开对数刻度尺、松手 1.5s 自动收起），并按倍率区间（`<0.9x` 超广角 / `0.9x~2.7x` 主摄 / `>=2.8x` 长焦）防抖自动切换物理镜头，加入切流定格过渡防黑屏。
+- **黑屏热修复**（`2e461e1`）：修复 `CameraViewfinder.jsx` 中 `showToast` 声明顺序导致的 TDZ `ReferenceError` 崩溃黑屏，并修正 `useCameraZoom.js` 避免首次进入页面时误触发自动切镜头。

@@ -49,6 +49,7 @@ export function useCameraZoom({
   const applyingRef = useRef(false)
   const pendingHwZoomRef = useRef(null)
   const lensSwitchTimerRef = useRef(null)
+  const wasInteractingRef = useRef(false)
   const onRequestLensSwitchRef = useRef(onRequestLensSwitch)
 
   zoomRef.current = zoom
@@ -166,13 +167,18 @@ export function useCameraZoom({
     ],
   )
 
-  // 当手指结束刻度盘拖动或结束双指捏合时，若跨焦段则防抖切换到目标物理镜头
+  // 仅当用户真正结束刻度盘拖动或结束双指捏合时，若跨焦段则防抖切换到目标物理镜头（进页时不自动触发）
   useEffect(() => {
-    if (isDialDragging || isPinching) {
+    const isInteracting = isDialDragging || isPinching
+    if (isInteracting) {
+      wasInteractingRef.current = true
       clearLensSwitchTimer()
       return
     }
-    scheduleAutoLensSwitch(zoomRef.current, { immediate: false })
+    if (wasInteractingRef.current) {
+      wasInteractingRef.current = false
+      scheduleAutoLensSwitch(zoomRef.current, { immediate: false })
+    }
   }, [isDialDragging, isPinching, scheduleAutoLensSwitch, clearLensSwitchTimer])
 
   useEffect(() => {

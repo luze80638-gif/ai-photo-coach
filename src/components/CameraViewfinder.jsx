@@ -101,6 +101,14 @@ export default function CameraViewfinder({
 
   beforeShotRef.current = beforeShot
 
+  const showToast = useCallback((message) => {
+    setToastMessage(message)
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage('')
+    }, 2000)
+  }, [])
+
   const captureFreezeOverlay = useCallback(() => {
     const video = videoRef.current
     const snap = captureSnapshotDataUrl(video, {
@@ -190,14 +198,6 @@ export default function CameraViewfinder({
     if (e.target !== videoRef.current) return
     triggerTapFocus(e.clientX, e.clientY)
   }
-
-  const showToast = useCallback((message) => {
-    setToastMessage(message)
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
-    toastTimerRef.current = window.setTimeout(() => {
-      setToastMessage('')
-    }, 2000)
-  }, [])
 
   // 摄像头流挂载
   useEffect(() => {

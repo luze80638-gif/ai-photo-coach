@@ -17,4 +17,5 @@
 - **苹果相机滑动刻度盘 + 自动切镜头**（`5147bfc`）：新增 `ZoomControl.jsx`（默认快捷圆钮、按住左右滑动展开对数刻度尺、松手 1.5s 自动收起），并按倍率区间（`<0.9x` 超广角 / `0.9x~2.7x` 主摄 / `>=2.8x` 长焦）防抖自动切换物理镜头，加入切流定格过渡防黑屏。
 - **黑屏热修复**（`2e461e1`）：修复 `CameraViewfinder.jsx` 中 `showToast` 声明顺序导致的 TDZ `ReferenceError` 崩溃黑屏，并修正 `useCameraZoom.js` 避免首次进入页面时误触发自动切镜头。
 - **结构化项目记忆库**（`e0e52b0`）：新增 `docs/` 三个跨会话记忆文档（零隐私/零密钥）。
-- **动态水平仪 + 构图参考线切换**（本次迭代）：基于 `accelerationIncludingGravity` 实现无万向节死锁且统一兼容 iOS/安卓的中央动态水平仪（端平 ≤ 1.5° 变绿并轻震反馈）；新增 `CompositionOverlay.jsx` 支持 4 档构图线（九宫格 / 黄金比例 / 仅脚底线 / 关闭），支持顶部快捷一键切换与设置持久化。
+- **动态水平仪 + 构图参考线切换**（`1d29e44`）：基于 `accelerationIncludingGravity` 实现无万向节死锁且统一兼容 iOS/安卓的中央动态水平仪（端平 ≤ 1.5° 变绿并轻震反馈）；新增 `CompositionOverlay.jsx` 支持 4 档构图线（九宫格 / 黄金比例 / 仅脚底线 / 关闭），支持顶部快捷一键切换与设置持久化。
+- **水平仪 60/120fps 流畅度优化与一键开关**（本次迭代）：将横滚角从 React `useState` 改为零重渲染的 `rollAngleRef`，在 `CompositionOverlay` 中通过独立 `requestAnimationFrame` + 帧率无关指数插值直接驱动 GPU `rotate3d` 彻底消除卡顿；同时在取景器左上角增加「水平仪 开/关」一键切换胶囊。

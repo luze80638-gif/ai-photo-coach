@@ -1,17 +1,14 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 /**
- * 构图参考线 + 脚底安全线 + 中央动态水平仪叠层
- * 构图模式：
- * - thirds：九宫格三分线 + 脚底安全线
- * - golden：黄金比例分割线（38.2% / 61.8%）+ 趣味点 + 脚底安全线
- * - foot_only：仅脚底安全线
- * - off：关闭全部辅助线
+ * 构图参考线 + 脚底安全线 + 中央 60/120fps 动态水平仪叠层
+ * 水平仪通过独立 requestAnimationFrame + 直接 DOM transform 更新，实现零 React 重渲染与原生级丝滑手感。
  */
 
 const GRID_STORAGE_KEY = 'ai_photo_coach_grid_mode_v1'
 const LEVEL_STORAGE_KEY = 'ai_photo_coach_level_enabled_v1'
-const LEVEL_SNAP_THRESHOLD_DEG = 1.5
+const LEVEL_ENTER_DEG = 1.4
+const LEVEL_EXIT_DEG = 1.9
 
 export const GRID_MODES = [
   { id: 'thirds', label: '九宫格' },
@@ -66,33 +63,114 @@ export function saveLevelEnabled(enabled) {
 export default function CompositionOverlay({
   gridMode = 'thirds',
   levelEnabled = true,
-  rollAngle = null,
+  rollAngleRef = null,
   pitchBeta = null,
   lastFrameKB = null,
 }) {
-  const wasLevelRef = useRef(false)
+  const [isVisible, setIsVisible] = useState(false)
+  const [isLevel, setIsLevel] = useState(false)
 
-  const showLevel =
-    levelEnabled &&
-    rollAngle !== null &&
-    Number.isFinite(rollAngle) &&
-    Math.abs(rollAngle) <= 35
+  const barRef = useRef(null)
+  const degRef = useRef(null)
+  const visibleRef = useRef(false)
+  const levelRef = useRef(false)
+  const displayRollRef = useRef(null)
+  const lastDegTextRef = useRef('')
 
-  const isLevel = showLevel && Math.abs(rollAngle) <= LEVEL_SNAP_THRESHOLD_DEG
-
-  // 刚进入水平状态时触发一次轻触感反馈（支持震动的安卓/鸿蒙设备）
+  // 独立 rAF 动画循环：按设备真实刷新率（60Hz / 120Hz）直接驱动 GPU transform，彻底消除顿挫
   useEffect(() => {
-    if (isLevel && !wasLevelRef.current) {
-      try {
-        navigator.vibrate?.(4)
-      } catch {
-        // 非阻塞
-      }
+    if (!levelEnabled) {
+      visibleRef.current = false
+      levelRef.current = false
+      displayRollRef.current = null
+      setIsVisible(false)
+      setIsLevel(false)
+      return
     }
-    wasLevelRef.current = isLevel
-  }, [isLevel])
 
-  const displayAngle = isLevel ? 0 : rollAngle || 0
+    let rafId = 0
+    let lastTime = performance.now()
+
+    const step = (now) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000))
+      lastTime = now
+
+      const target = rollAngleRef?.current
+      const valid =
+        typeof target === 'number' &&
+        Number.isFinite(target) &&
+        Math.abs(target) <= 35
+
+      if (!valid) {
+        displayRollRef.current = null
+        if (visibleRef.current) {
+          visibleRef.current = false
+          setIsVisible(false)
+        }
+        if (levelRef.current) {
+          levelRef.current = false
+          setIsLevel(false)
+        }
+        rafId = window.requestAnimationFrame(step)
+        return
+      }
+
+      if (!visibleRef.current) {
+        visibleRef.current = true
+        setIsVisible(true)
+      }
+
+      // 与刷新率无关的指数平滑插值，高刷屏丝滑连贯无阶梯跳变
+      if (displayRollRef.current === null) {
+        displayRollRef.current = target
+      } else {
+        const alpha = 1 - Math.exp(-dt * 18)
+        displayRollRef.current += (target - displayRollRef.current) * alpha
+      }
+
+      const smoothed = displayRollRef.current
+      const absDeg = Math.abs(smoothed)
+
+      // 迟滞阈值防止在 1.5° 临界点反复闪烁
+      const nextLevel = levelRef.current
+        ? absDeg <= LEVEL_EXIT_DEG
+        : absDeg <= LEVEL_ENTER_DEG
+
+      if (nextLevel !== levelRef.current) {
+        levelRef.current = nextLevel
+        setIsLevel(nextLevel)
+        if (nextLevel) {
+          try {
+            navigator.vibrate?.(4)
+          } catch {
+            // 非阻塞
+          }
+        }
+      }
+
+      const visualAngle = nextLevel ? 0 : smoothed
+      if (barRef.current) {
+        barRef.current.style.transform = `rotate3d(0, 0, 1, ${visualAngle.toFixed(2)}deg)`
+      }
+
+      if (degRef.current && !nextLevel) {
+        const text = `${Math.round(absDeg)}°`
+        if (text !== lastDegTextRef.current) {
+          lastDegTextRef.current = text
+          degRef.current.textContent = text
+        }
+      }
+
+      rafId = window.requestAnimationFrame(step)
+    }
+
+    rafId = window.requestAnimationFrame(step)
+
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId)
+    }
+  }, [levelEnabled, rollAngleRef])
+
   const showFootLine = gridMode !== 'off'
 
   return (
@@ -130,7 +208,6 @@ export default function CompositionOverlay({
                 <line x1="0" y1="38.2" x2="100" y2="38.2" />
                 <line x1="0" y1="61.8" x2="100" y2="61.8" />
               </g>
-              {/* 黄金分割 4 个视觉趣味交点 */}
               <g fill="rgba(252, 211, 77, 0.65)">
                 <circle cx="38.2" cy="38.2" r="0.65" />
                 <circle cx="61.8" cy="38.2" r="0.65" />
@@ -142,8 +219,8 @@ export default function CompositionOverlay({
         </svg>
       )}
 
-      {/* 2. 中央动态水平仪（端平误差 <= 1.5° 时自动变翠绿色） */}
-      {showLevel && (
+      {/* 2. 中央动态水平仪（60/120fps rAF 驱动，端平时自动变翠绿色） */}
+      {levelEnabled && isVisible && (
         <div
           aria-hidden="true"
           className="pointer-events-none fixed left-1/2 top-1/2 z-10 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
@@ -165,25 +242,24 @@ export default function CompositionOverlay({
               }`}
             />
 
-            {/* 中央动态旋转水平线 */}
+            {/* 中央动态旋转水平线（直接由 rAF 操作 GPU transform，无 React 重渲染） */}
             <span
-              className={`h-[1.8px] rounded-full transition-colors duration-150 will-change-transform ${
+              ref={barRef}
+              className={`h-[1.8px] rounded-full transition-[width,background-color] duration-150 will-change-transform ${
                 isLevel
                   ? 'w-24 bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.9)]'
                   : 'w-20 bg-white/85 shadow-[0_1px_4px_rgba(0,0,0,0.65)]'
               }`}
-              style={{
-                transform: `rotate(${displayAngle}deg)`,
-              }}
             />
           </div>
 
-          {/* 倾斜时显示微弱倾角数字，端平时自动隐藏保持简洁 */}
-          {!isLevel && (
-            <span className="mt-0.5 rounded-full bg-black/40 px-1.5 py-[1px] text-[10px] font-medium tabular-nums text-white/80 backdrop-blur-sm">
-              {Math.round(Math.abs(rollAngle))}°
-            </span>
-          )}
+          {/* 倾斜时显示微弱倾角数字，端平时自动隐藏 */}
+          <span
+            ref={degRef}
+            className={`mt-0.5 rounded-full bg-black/40 px-1.5 py-[1px] text-[10px] font-medium tabular-nums text-white/80 backdrop-blur-sm transition-opacity duration-150 ${
+              isLevel ? 'opacity-0' : 'opacity-100'
+            }`}
+          />
         </div>
       )}
 

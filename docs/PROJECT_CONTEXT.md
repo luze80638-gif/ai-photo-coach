@@ -3,8 +3,8 @@
 > 本文档为跨会话开发记忆库的一部分。新对话开始时，先阅读 `docs/` 下三个文档即可快速恢复全部工程上下文。
 
 ## 1. 项目简介
-**AI 实时人像摄影指导助手（Web / PWA 跨端版）**
-运行在手机浏览器中的“实时 AI 摄影导演”：在人像取景阶段结合手机陀螺仪传感器与视觉大模型，实时评估人物构图与面部光影，通过极简 HUD、AR 对齐虚线框与中文语音外放同步指导调整机位与姿态。
+**镜语 · Jingyu（AI 实时人像摄影导演 · Web / PWA 跨端版）**
+运行在手机浏览器中的“实时 AI 摄影导演”：在人像取景阶段结合手机陀螺仪传感器、端侧 MediaPipe 视觉预检与云端视觉大模型，实时评估人物构图、姿态与面部光影，通过极简 HUD、精绘人像摆姿引导与中文语音外放同步指导调整机位与姿态。
 
 ## 2. 技术栈与线上部署
 - **前端**：React 19 + Vite 6 + Tailwind CSS v4
@@ -19,8 +19,10 @@
 ## 3. 核心目录结构
 - `functions/api/glm.js`：云端同源代理函数（保护 API Key + 消除移动端 CORS）
 - `public/mediapipe/`：自托管 MediaPipe WASM 运行时与 `pose_landmarker_lite.task`（配合 `public/_headers` 强缓存，国内免 Google CDN）
-- `public/poses/`：6 款精绘轻颜风极简时尚白描透明底高清 PNG（单张 29–55 KB，模块化可随时替换扩充）
-- `src/constants/changelog.js`：统一版本号（当前 `v1.9.1`）、启动页更新公告及开源/学术参考致谢记录
+- `public/brand/`：「镜语 · Jingyu」定制斜体行楷透明底品牌艺术字（深底白字 `jingyu-wordmark-light.png` + 白边水印深色 `jingyu-wordmark-dark.png`）
+- `public/poses/`：6 款精绘轻颜风极简时尚白描透明底高清 PNG（单张 29–62 KB，模块化可随时替换扩充）
+- `src/constants/changelog.js`：统一版本号（当前 `v2.0.0`）、启动页更新公告及开源/学术参考致谢记录
+- `src/constants/cameraPreferences.js`：三档画质/分辨率预设（4K/1080p/720p）、极简底部参数水印与前置屏幕补光偏好持久化
 - `src/constants/filters.js`：内置 7 款人像滤镜 + 自定义调色配方 `localStorage` 持久化 + 统一预览/Canvas/拍后重渲染引擎
 - `src/constants/poseTemplates.js`：6 款轻颜风透明底白描人像预设配置 + 用户导入自定义姿势（最多 6 个）及透明度/缩放/模式持久化
 - `src/utils/poseExtractor.js`：端侧零上传「照片一键提取人像轮廓」引擎（复用已自托管 MediaPipe `outputSegmentationMasks` 去除杂乱背景 + 掩码梯度外轮廓 + 内部轻 Sobel 细节线 + 半透明叠影双模式）
@@ -39,8 +41,9 @@
 - `src/components/InAppBrowserGuard.jsx`：微信/QQ/微博/抖音等内置浏览器拦截引导页
 - `src/hooks/useDirectorStateMachine.js`：四态防抖状态机（`MOVING` → 静止 1s `STABILIZING` → `ANALYZING` → 语音+3.5s `COOLDOWN`）与端侧俯拍预警（`15° <= beta <= 72°`）
 - `src/hooks/useCameraZoom.js`：硬件变焦优先 + 数字裁剪兜底 + 多后置物理镜头按焦段自动防抖切换
-- `src/hooks/useCameraFocus.js`：连续自动对焦（AF-C）+ 精确扣减 `object-cover` 与 `digitalZoom` 偏移的点击区域对焦
+- `src/hooks/useCameraFocus.js`：连续自动对焦（AF-C）、点击区域定点对焦与长按 0.55s `AE/AF 锁定`
 - `src/hooks/useCameraExposure.js`：混合曝光补偿（硬件 `exposureCompensation` 优先 + 软件亮度预览与成片同步兜底）
+- `src/hooks/useCameraTorch.js`：后置硬件 LED 补光灯（Torch）探测、一键开关与切后台自动熄灭
 - `src/hooks/useEdgeVision.js`：端侧零延迟视觉预检（450ms 降频推理，结合像素光影与懒加载 MediaPipe 33 点骨骼）
 - `src/utils/edgeVisionAnalyzer.js`：像素级主体/背景亮度、逆光、拉普拉斯清晰度与 33 点人体骨骼解析及端云协同数据格式化
 - `src/utils/photoCapture.js`：高清拍照管线（优先 `ImageCapture.takePhoto()` 原生硬件出图，双输出滤镜高清成片 + 无滤镜原始底片供拍后无损换滤镜）

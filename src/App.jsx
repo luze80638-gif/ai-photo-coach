@@ -11,11 +11,16 @@ import {
   requestStage1Permissions,
   switchCameraByDeviceId,
 } from './utils/permissions.js'
+import {
+  loadCameraQuality,
+  saveCameraQuality,
+} from './constants/cameraPreferences.js'
 
 export default function App() {
   const [stream, setStream] = useState(null)
   const [gyroPermission, setGyroPermission] = useState('unknown')
   const [facingMode, setFacingMode] = useState('environment')
+  const [qualityMode, setQualityMode] = useState(() => loadCameraQuality())
   const [cameras, setCameras] = useState([])
   const [activeDeviceId, setActiveDeviceId] = useState('')
   const [isSwitchingCamera, setIsSwitchingCamera] = useState(false)
@@ -25,11 +30,13 @@ export default function App() {
   const streamRef = useRef(null)
   const activeDeviceIdRef = useRef('')
   const facingModeRef = useRef('environment')
+  const qualityModeRef = useRef(qualityMode)
   const switchingRef = useRef(false)
 
   streamRef.current = stream
   activeDeviceIdRef.current = activeDeviceId
   facingModeRef.current = facingMode
+  qualityModeRef.current = qualityMode
 
   useEffect(() => {
     if (!stream) return
@@ -45,7 +52,7 @@ export default function App() {
     setErrorMessage('')
 
     try {
-      const result = await requestStage1Permissions()
+      const result = await requestStage1Permissions(qualityModeRef.current)
       setGyroPermission(result.gyroPermission)
       setFacingMode('environment')
       setCameras(result.cameras || [])
@@ -68,7 +75,11 @@ export default function App() {
       setIsSwitchingCamera(true)
 
       try {
-        const nextStream = await switchCameraByDeviceId(streamRef.current, targetDeviceId)
+        const nextStream = await switchCameraByDeviceId(
+          streamRef.current,
+          targetDeviceId,
+          qualityModeRef.current,
+        )
         const matched = cameras.find((c) => c.deviceId === targetDeviceId) || null
         // 拿到新流后立刻挂载给 <video> 开始首帧解码，不再因等待 enumerateDevices 拉长切换耗时
         setFacingMode(matched?.isFront ? 'user' : 'environment')
@@ -109,7 +120,11 @@ export default function App() {
     switchingRef.current = true
     setIsSwitchingCamera(true)
     try {
-      const result = await requestCameraByFacing(streamRef.current, nextFacing)
+      const result = await requestCameraByFacing(
+        streamRef.current,
+        nextFacing,
+        qualityModeRef.current,
+      )
       if (result.cameras.length > 0) {
         setCameras(result.cameras)
       }
@@ -133,6 +148,7 @@ export default function App() {
         streamRef.current,
         activeDeviceIdRef.current,
         facingModeRef.current,
+        qualityModeRef.current,
       )
       if (result.cameras.length > 0) {
         setCameras(result.cameras)
@@ -170,6 +186,40 @@ export default function App() {
     }
   }, [])
 
+  const handleChangeQualityMode = useCallback(async (nextQuality) => {
+    const saved = saveCameraQuality(nextQuality)
+    const changed = saved !== qualityModeRef.current
+    qualityModeRef.current = saved
+    setQualityMode(saved)
+
+    if (!changed || !streamRef.current || switchingRef.current) {
+      return saved
+    }
+
+    switchingRef.current = true
+    setIsSwitchingCamera(true)
+    try {
+      const result = await reacquireCameraStream(
+        streamRef.current,
+        activeDeviceIdRef.current,
+        facingModeRef.current,
+        saved,
+      )
+      if (result.cameras.length > 0) {
+        setCameras(result.cameras)
+      }
+      setFacingMode(result.facingMode || facingModeRef.current)
+      setActiveDeviceId(result.activeDeviceId)
+      setStream(result.stream)
+      return saved
+    } catch {
+      return saved
+    } finally {
+      switchingRef.current = false
+      setIsSwitchingCamera(false)
+    }
+  }, [])
+
   return (
     <>
       {!stream ? (
@@ -183,6 +233,7 @@ export default function App() {
           stream={stream}
           gyroPermission={gyroPermission}
           facingMode={facingMode}
+          qualityMode={qualityMode}
           cameras={cameras}
           activeDeviceId={activeDeviceId}
           isSwitchingCamera={isSwitchingCamera}
@@ -191,6 +242,7 @@ export default function App() {
           onToggleFrontBackCamera={handleToggleFrontBackCamera}
           onResumeCamera={handleResumeCamera}
           onFallbackCamera={handleFallbackCompatibleCamera}
+          onChangeQualityMode={handleChangeQualityMode}
         />
       )}
       <PortraitLockOverlay />

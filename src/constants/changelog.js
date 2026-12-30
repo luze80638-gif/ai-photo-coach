@@ -2,10 +2,22 @@
  * 应用版本号与更新公告配置（每次 Git 迭代同步更新）
  */
 
-export const APP_VERSION = 'v1.9.1'
+export const APP_VERSION = 'v2.0.0'
 export const LAST_SEEN_VERSION_KEY = 'ai_photo_coach_last_seen_version_v1'
 
 export const CHANGELOG = [
+  {
+    version: 'v2.0.0',
+    date: '2026-12-30',
+    title: '「镜语 · Jingyu」正式定名 & 相机基础完全体',
+    highlights: [
+      '品牌正式定名「镜语 · Jingyu」，启动页与 PWA 桌面图标全面换装定制斜体行楷签名艺术字',
+      '新增三档画质/分辨率切换（超清原画 4K 优先 / 标准高清 1080p / 流畅省电 720p），拍照提示同步显示实际输出像素',
+      '新增智能补光：后置支持安卓/鸿蒙硬件 LED 常亮补光灯（Torch），前置自拍全端支持苹果同款「瞬闪补光 / 柔光边框常亮」',
+      '新增极简徕卡风底部参数水印开关（默认关）：成片白边印上斜体「镜语」签名与焦段/滤镜/日期，无损底片保持干净无水印',
+      '新增专业级「长按 0.55 秒 AE/AF 锁定」：逆光与构图微调时锁稳对焦与曝光，轻点画面随时解锁',
+    ],
+  },
   {
     version: 'v1.9.1',
     date: '2026-12-30',

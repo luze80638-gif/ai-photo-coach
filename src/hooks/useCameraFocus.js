@@ -71,13 +71,17 @@ export function useCameraFocus({
   const [focusCapabilities, setFocusCapabilities] = useState({
     supportsContinuous: false,
     supportsSingleShot: false,
+    supportsManualFocus: false,
     supportsPointsOfInterest: false,
     supportsContinuousExposure: false,
+    supportsManualExposure: false,
   })
   const [focusIndicator, setFocusIndicator] = useState(null)
+  const [aeAfLocked, setAeAfLocked] = useState(false)
 
   const capsRef = useRef(focusCapabilities)
   const digitalZoomRef = useRef(digitalZoom)
+  const aeAfLockedRef = useRef(false)
   const hideTimerRef = useRef(null)
   const resumeContinuousTimerRef = useRef(null)
   const initFocusTimerRef = useRef(null)
@@ -85,6 +89,7 @@ export function useCameraFocus({
 
   capsRef.current = focusCapabilities
   digitalZoomRef.current = digitalZoom
+  aeAfLockedRef.current = aeAfLocked
 
   const clearTimers = useCallback(() => {
     if (hideTimerRef.current) {
@@ -105,14 +110,17 @@ export function useCameraFocus({
   useEffect(() => {
     clearTimers()
     setFocusIndicator(null)
+    setAeAfLocked(false)
 
     const track = stream?.getVideoTracks?.()?.[0]
     if (!track || typeof track.getCapabilities !== 'function') {
       setFocusCapabilities({
         supportsContinuous: false,
         supportsSingleShot: false,
+        supportsManualFocus: false,
         supportsPointsOfInterest: false,
         supportsContinuousExposure: false,
+        supportsManualExposure: false,
       })
       return
     }
@@ -120,8 +128,10 @@ export function useCameraFocus({
     let nextCaps = {
       supportsContinuous: false,
       supportsSingleShot: false,
+      supportsManualFocus: false,
       supportsPointsOfInterest: false,
       supportsContinuousExposure: false,
+      supportsManualExposure: false,
     }
 
     try {
@@ -134,8 +144,10 @@ export function useCameraFocus({
       nextCaps = {
         supportsContinuous: focusModes.includes('continuous'),
         supportsSingleShot: focusModes.includes('single-shot'),
+        supportsManualFocus: focusModes.includes('manual'),
         supportsPointsOfInterest: 'pointsOfInterest' in caps,
         supportsContinuousExposure: exposureModes.includes('continuous'),
+        supportsManualExposure: exposureModes.includes('manual'),
       }
       setFocusCapabilities(nextCaps)
 
@@ -191,11 +203,13 @@ export function useCameraFocus({
       )
 
       const indicatorId = Date.now()
+      setAeAfLocked(false)
       setFocusIndicator({
         id: indicatorId,
         x: clientX,
         y: clientY,
         locked: false,
+        isAeAfLock: false,
       })
 
       if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current)
@@ -258,6 +272,7 @@ export function useCameraFocus({
       // 若刚切成了 single-shot 定点对焦，2.5 秒后平滑恢复持续自动对焦（AF-C）
       if (hardwareFocused && caps.supportsContinuous && caps.supportsSingleShot && track) {
         resumeContinuousTimerRef.current = window.setTimeout(() => {
+          if (aeAfLockedRef.current) return
           const restoreConstraint = { focusMode: 'continuous' }
           if (caps.supportsContinuousExposure) {
             restoreConstraint.exposureMode = 'continuous'
@@ -268,6 +283,88 @@ export function useCameraFocus({
     },
     [stream, containerRef, videoRef, onUnsupportedTapFocus],
   )
+
+  // 长按 0.6s 触发 AE/AF 锁定（锁定当前焦点与曝光，防止逆光或构图微调时亮度与对焦乱跳）
+  const triggerLongPressLock = useCallback(
+    async (clientX, clientY) => {
+      const containerEl = containerRef?.current
+      const videoEl = videoRef?.current
+      const track = stream?.getVideoTracks?.()?.[0]
+
+      const point = mapClientPointToVideoNormalized(
+        clientX,
+        clientY,
+        containerEl,
+        videoEl,
+        digitalZoomRef.current,
+      )
+
+      clearTimers()
+      const indicatorId = Date.now()
+      setAeAfLocked(true)
+      setFocusIndicator({
+        id: indicatorId,
+        x: clientX,
+        y: clientY,
+        locked: true,
+        isAeAfLock: true,
+      })
+
+      try {
+        navigator.vibrate?.(25)
+      } catch {
+        // ignore
+      }
+
+      const caps = capsRef.current
+      if (track && typeof track.applyConstraints === 'function') {
+        const lockAdvanced = {}
+        if (caps.supportsPointsOfInterest) {
+          lockAdvanced.pointsOfInterest = [{ x: point.x, y: point.y }]
+        }
+        if (caps.supportsSingleShot) {
+          lockAdvanced.focusMode = 'single-shot'
+        } else if (caps.supportsManualFocus) {
+          lockAdvanced.focusMode = 'manual'
+        }
+        if (caps.supportsManualExposure) {
+          lockAdvanced.exposureMode = 'manual'
+        }
+        if (Object.keys(lockAdvanced).length > 0) {
+          track.applyConstraints({ advanced: [lockAdvanced] }).catch(() => {
+            if (caps.supportsSingleShot) {
+              track
+                .applyConstraints({ advanced: [{ focusMode: 'single-shot' }] })
+                .catch(() => {})
+            }
+          })
+        }
+      }
+
+      // 锁定后 2.6 秒隐藏主框，顶部黄色「AE/AF 锁定」徽章保持显示
+      hideTimerRef.current = window.setTimeout(() => {
+        setFocusIndicator((prev) => (prev && prev.id === indicatorId ? null : prev))
+      }, 2600)
+    },
+    [stream, containerRef, videoRef, clearTimers],
+  )
+
+  // 解除 AE/AF 锁定，恢复硬件持续自动对焦（AF-C）与连续测光
+  const unlockAeAf = useCallback(() => {
+    clearTimers()
+    setAeAfLocked(false)
+    setFocusIndicator(null)
+    const track = stream?.getVideoTracks?.()?.[0]
+    const caps = capsRef.current
+    if (track && track.readyState === 'live' && typeof track.applyConstraints === 'function') {
+      const restore = {}
+      if (caps.supportsContinuous) restore.focusMode = 'continuous'
+      if (caps.supportsContinuousExposure) restore.exposureMode = 'continuous'
+      if (Object.keys(restore).length > 0) {
+        track.applyConstraints({ advanced: [restore] }).catch(() => {})
+      }
+    }
+  }, [stream, clearTimers])
 
   // 拖动小太阳调曝光时暂停隐藏对焦框
   const keepFocusIndicatorAlive = useCallback(() => {
@@ -291,7 +388,10 @@ export function useCameraFocus({
   return {
     focusIndicator,
     focusCapabilities,
+    aeAfLocked,
     triggerTapFocus,
+    triggerLongPressLock,
+    unlockAeAf,
     keepFocusIndicatorAlive,
     scheduleFocusIndicatorHide,
   }

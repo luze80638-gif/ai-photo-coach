@@ -6,6 +6,15 @@ import {
 import { useCameraZoom } from '../hooks/useCameraZoom.js'
 import { useCameraFocus } from '../hooks/useCameraFocus.js'
 import { useCameraExposure } from '../hooks/useCameraExposure.js'
+import { useCameraTorch } from '../hooks/useCameraTorch.js'
+import {
+  CAMERA_QUALITY_MODES,
+  FRONT_FLASH_MODES,
+  loadFrontFlashMode,
+  loadWatermarkEnabled,
+  saveFrontFlashMode,
+  saveWatermarkEnabled,
+} from '../constants/cameraPreferences.js'
 import {
   loadEdgeVisionEnabled,
   saveEdgeVisionEnabled,
@@ -114,6 +123,7 @@ export default function CameraViewfinder({
   stream,
   gyroPermission,
   facingMode = 'environment',
+  qualityMode = 'hd',
   cameras = [],
   activeDeviceId = '',
   isSwitchingCamera = false,
@@ -122,6 +132,7 @@ export default function CameraViewfinder({
   onToggleFrontBackCamera,
   onResumeCamera,
   onFallbackCamera,
+  onChangeQualityMode,
 }) {
   const viewfinderRef = useRef(null)
   const videoRef = useRef(null)
@@ -131,6 +142,9 @@ export default function CameraViewfinder({
   const freezeTimerRef = useRef(null)
   const freezeFadeTimerRef = useRef(null)
   const blackScreenTimerRef = useRef(null)
+  const longPressTimerRef = useRef(null)
+  const longPressOriginRef = useRef({ x: 0, y: 0 })
+  const longPressTriggeredRef = useRef(false)
   const autoFallbackTriedRef = useRef(false)
   const onFallbackCameraRef = useRef(onFallbackCamera)
   const countdownIntervalRef = useRef(null)
@@ -142,6 +156,10 @@ export default function CameraViewfinder({
   const beforeShotRef = useRef(null)
   const recentHistoryRef = useRef([])
   const isFrontCameraRef = useRef(false)
+  const qualityModeRef = useRef(qualityMode)
+  const watermarkEnabledRef = useRef(false)
+  const frontFlashModeRef = useRef('off')
+  const zoomRef = useRef(1)
   const digitalZoomRef = useRef(1)
   const aspectModeRef = useRef('full')
   const softwareBrightnessRef = useRef(1)
@@ -155,7 +173,12 @@ export default function CameraViewfinder({
 
   const [isVideoReady, setIsVideoReady] = useState(false)
   const [isFlashing, setIsFlashing] = useState(false)
+  const [isFrontScreenFlashing, setIsFrontScreenFlashing] = useState(false)
   const [isDraggingExposure, setIsDraggingExposure] = useState(false)
+  const [watermarkEnabled, setWatermarkEnabled] = useState(() =>
+    loadWatermarkEnabled(),
+  )
+  const [frontFlashMode, setFrontFlashMode] = useState(() => loadFrontFlashMode())
   const [needsManualResume, setNeedsManualResume] = useState(false)
   const [blackScreenHint, setBlackScreenHint] = useState(false)
   const [isPageHidden, setIsPageHidden] = useState(
@@ -225,6 +248,9 @@ export default function CameraViewfinder({
   beforeShotRef.current = beforeShot
   aspectModeRef.current = aspectMode
   isFrontCameraRef.current = isFrontCamera
+  qualityModeRef.current = qualityMode
+  watermarkEnabledRef.current = watermarkEnabled
+  frontFlashModeRef.current = frontFlashMode
   activeFilterRef.current = effectiveFilter
   filterIntensityRef.current = effectiveFilterIntensity
   capturedPhotosRef.current = capturedPhotos
@@ -366,8 +392,16 @@ export default function CameraViewfinder({
     resetExposure,
   } = useCameraExposure({ stream })
 
+  zoomRef.current = zoom
   digitalZoomRef.current = digitalZoom
   softwareBrightnessRef.current = softwareBrightness
+
+  // 后置摄像头硬件 LED 补光灯（安卓/鸿蒙支持时显示）
+  const { supportsTorch, torchOn, toggleTorch } = useCameraTorch({
+    stream,
+    isFrontCamera,
+    isPageHidden,
+  })
 
   // 记录双指捏合刚结束的时间，防止抬手瞬间误触发点击对焦
   useEffect(() => {
@@ -377,10 +411,13 @@ export default function CameraViewfinder({
     wasPinchingRef.current = isPinching
   }, [isPinching])
 
-  // 相机持续自动对焦（AF-C）+ 点击取景器区域定点对焦
+  // 相机持续自动对焦（AF-C）+ 点击取景器区域定点对焦 + 长按 0.55s AE/AF 锁定
   const {
     focusIndicator,
+    aeAfLocked,
     triggerTapFocus,
+    triggerLongPressLock,
+    unlockAeAf,
     keepFocusIndicatorAlive,
     scheduleFocusIndicatorHide,
   } = useCameraFocus({
@@ -398,7 +435,54 @@ export default function CameraViewfinder({
     [activePoseId, customPoses],
   )
 
+  const clearLongPressTimer = useCallback(() => {
+    if (longPressTimerRef.current) {
+      window.clearTimeout(longPressTimerRef.current)
+      longPressTimerRef.current = null
+    }
+  }, [])
+
+  const handleVideoPointerDown = (e) => {
+    if (
+      !e.isPrimary ||
+      isPosePickerOpen ||
+      isFilterPickerOpen ||
+      isSettingsOpen ||
+      isComparisonOpen ||
+      isFilterStudioOpen ||
+      isPinching ||
+      isDraggingExposure
+    ) {
+      return
+    }
+    clearLongPressTimer()
+    longPressTriggeredRef.current = false
+    longPressOriginRef.current = { x: e.clientX, y: e.clientY }
+    const cx = e.clientX
+    const cy = e.clientY
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null
+      if (wasPinchingRef.current) return
+      longPressTriggeredRef.current = true
+      triggerLongPressLock(cx, cy)
+      showToast('AE/AF 已锁定 · 轻点画面解锁')
+    }, 550)
+  }
+
+  const handleVideoPointerMove = (e) => {
+    if (!longPressTimerRef.current) return
+    const dx = e.clientX - longPressOriginRef.current.x
+    const dy = e.clientY - longPressOriginRef.current.y
+    if (Math.hypot(dx, dy) > 12) {
+      clearLongPressTimer()
+    }
+  }
+
   const handleViewfinderTap = (e) => {
+    if (longPressTriggeredRef.current) {
+      longPressTriggeredRef.current = false
+      return
+    }
     if (isPosePickerOpen) {
       setIsPosePickerOpen(false)
       return
@@ -418,6 +502,11 @@ export default function CameraViewfinder({
     }
     if (Date.now() - lastPinchEndRef.current < 350) return
     if (e.target !== videoRef.current) return
+    if (aeAfLocked) {
+      unlockAeAf()
+      showToast('已解除 AE/AF 锁定')
+      return
+    }
     triggerTapFocus(e.clientX, e.clientY)
   }
 
@@ -643,6 +732,7 @@ export default function CameraViewfinder({
       if (freezeTimerRef.current) window.clearTimeout(freezeTimerRef.current)
       if (freezeFadeTimerRef.current) window.clearTimeout(freezeFadeTimerRef.current)
       if (blackScreenTimerRef.current) window.clearTimeout(blackScreenTimerRef.current)
+      if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current)
       if (resumeCheckTimerRef.current) {
         window.clearTimeout(resumeCheckTimerRef.current)
       }
@@ -1167,23 +1257,47 @@ export default function CameraViewfinder({
     setCountdownLeft(null)
   }, [])
 
-  const handleSaveSettings = (nextConfig) => {
+  const handleToggleFillLight = async () => {
+    if (isFrontCamera) {
+      const idx = FRONT_FLASH_MODES.findIndex((m) => m.id === frontFlashMode)
+      const next = FRONT_FLASH_MODES[(idx + 1) % FRONT_FLASH_MODES.length]
+      const saved = saveFrontFlashMode(next.id)
+      setFrontFlashMode(saved)
+      showToast(`前置屏幕补光：${next.label}`)
+      return
+    }
+    if (!supportsTorch) return
+    const isOn = await toggleTorch()
+    showToast(isOn ? '后置补光灯已开启' : '后置补光灯已关闭')
+  }
+
+  const handleSaveSettings = async (nextConfig) => {
     const saved = saveApiConfig(nextConfig)
     const savedCaptionMode = saveCaptionMode(nextConfig.captionMode)
     const savedGridMode = saveGridMode(nextConfig.gridMode)
     const savedLevel = saveLevelEnabled(nextConfig.levelEnabled)
     const savedEdgeVision = saveEdgeVisionEnabled(nextConfig.edgeVisionEnabled)
+    const savedWatermark = saveWatermarkEnabled(nextConfig.watermarkEnabled)
     setApiConfig(saved)
     setCaptionMode(savedCaptionMode)
     setGridMode(savedGridMode)
     setLevelEnabled(savedLevel)
     setEdgeVisionEnabled(savedEdgeVision)
+    setWatermarkEnabled(savedWatermark)
     setAnalysisError(null)
-    const gridLabel =
-      GRID_MODES.find((m) => m.id === savedGridMode)?.label || ''
-    const modeLabel =
-      CAPTION_MODES.find((m) => m.id === savedCaptionMode)?.label || ''
-    showToast(`已保存 · ${gridLabel} · 字幕${modeLabel}`)
+
+    const qualityChanged =
+      nextConfig.qualityMode && nextConfig.qualityMode !== qualityMode
+    if (qualityChanged && onChangeQualityMode) {
+      await captureFreezeOverlay()
+      await onChangeQualityMode(nextConfig.qualityMode)
+    }
+
+    const qLabel =
+      CAMERA_QUALITY_MODES.find((m) => m.id === (nextConfig.qualityMode || qualityMode))
+        ?.label || ''
+    const wmLabel = savedWatermark ? ' · 水印开' : ''
+    showToast(`已保存 · ${qLabel}${wmLabel}`)
   }
 
   const handleReplayVoice = () => {
@@ -1289,31 +1403,40 @@ export default function CameraViewfinder({
 
     capturingPhotoRef.current = true
 
-    // 快门闪白即时反馈
-    setIsFlashing(true)
-    if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current)
-    flashTimerRef.current = window.setTimeout(() => {
-      setIsFlashing(false)
-    }, 160)
-
-    const filename = `ai-photo-${formatTimestampPart()}.jpg`
-    const usedFilter = activeFilterRef.current
-    const usedIntensity = filterIntensityRef.current
-
-    // 先同步截取一份对比图所需的“调整后”快照，避免后续异步硬件拍照时画面晃动
-    const afterImageUrl = captureSnapshotDataUrl(video, {
-      maxHeight: 1280,
-      quality: 0.92,
-      digitalZoom: digitalZoomRef.current,
-      aspectMode: aspectModeRef.current,
-      softwareBrightness: softwareBrightnessRef.current,
-      mirrorHorizontal: isFrontCameraRef.current,
-      filterDef: usedFilter,
-      filterIntensity: usedIntensity,
-    })
+    const useFrontScreenFlash =
+      isFrontCameraRef.current && frontFlashModeRef.current === 'flash'
 
     try {
-      // 1. 高清拍照管线（同时生成滤镜成片与无损原始底片，支持拍后无损换滤镜）
+      if (useFrontScreenFlash) {
+        // 前置屏幕瞬闪补光：先点亮暖白满屏光等待 260ms 照亮面部并让自动曝光跟上
+        setIsFrontScreenFlashing(true)
+        await new Promise((resolve) => window.setTimeout(resolve, 260))
+      } else {
+        // 普通快门闪白即时反馈
+        setIsFlashing(true)
+        if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current)
+        flashTimerRef.current = window.setTimeout(() => {
+          setIsFlashing(false)
+        }, 160)
+      }
+
+      const filename = `jingyu-${formatTimestampPart()}.jpg`
+      const usedFilter = activeFilterRef.current
+      const usedIntensity = filterIntensityRef.current
+
+      // 先同步截取一份对比图所需的“调整后”快照，避免后续异步硬件拍照时画面晃动
+      const afterImageUrl = captureSnapshotDataUrl(video, {
+        maxHeight: 1280,
+        quality: 0.92,
+        digitalZoom: digitalZoomRef.current,
+        aspectMode: aspectModeRef.current,
+        softwareBrightness: softwareBrightnessRef.current,
+        mirrorHorizontal: isFrontCameraRef.current,
+        filterDef: usedFilter,
+        filterIntensity: usedIntensity,
+      })
+
+      // 1. 高清拍照管线（支持 3 档画质 + 滤镜 + 可选镜语底部参数水印 + 无损原始底片）
       const photo = await captureHighResPhoto({
         video,
         stream,
@@ -1323,6 +1446,12 @@ export default function CameraViewfinder({
         mirrorHorizontal: isFrontCameraRef.current,
         filterDef: usedFilter,
         filterIntensity: usedIntensity,
+        qualityMode: qualityModeRef.current,
+        watermark: {
+          enabled: watermarkEnabledRef.current,
+          zoom: zoomRef.current,
+          filterName: usedFilter?.name || '原图',
+        },
       })
 
       if (photo.blob) {
@@ -1361,6 +1490,7 @@ export default function CameraViewfinder({
       }
 
       const hdTag = photo.sourceType === 'hardware' ? '原生高清' : '高清'
+      const dimTag = photo.width && photo.height ? ` ${photo.width}×${photo.height}` : ''
 
       // 2. Stage 3：同步自动生成“调整前 / AI 指导后”左右拼接对比图
       const baseline = beforeShotRef.current
@@ -1386,17 +1516,20 @@ export default function CameraViewfinder({
               },
               ...prev,
             ])
-            showToast(`${hdTag}照片已保存 · 对比图已生成`)
+            showToast(`${hdTag}${dimTag} 已保存 · 对比图已生成`)
           })
           .catch(() => {
-            showToast(`${hdTag}照片已保存`)
+            showToast(`${hdTag}${dimTag} 已保存`)
           })
       } else {
-        showToast(`${hdTag}照片已保存`)
+        showToast(`${hdTag}${dimTag} 已保存`)
       }
     } catch (err) {
       showToast(err?.message || '拍照保存失败，请重试')
     } finally {
+      if (useFrontScreenFlash) {
+        setIsFrontScreenFlashing(false)
+      }
       capturingPhotoRef.current = false
     }
   }, [stream, analysisResult, showToast])
@@ -1558,12 +1691,16 @@ export default function CameraViewfinder({
       ref={viewfinderRef}
       className="fixed inset-0 h-[100dvh] w-screen overflow-hidden bg-black select-none touch-none"
     >
-      {/* 底层：全屏实时取景（前置自拍自动水平镜像，支持变焦、曝光亮度、实时人像滤镜预览与点击对焦） */}
+      {/* 底层：全屏实时取景（支持前置镜像、变焦、曝光、滤镜预览、轻点对焦与长按 0.55s AE/AF 锁定） */}
       <video
         ref={videoRef}
         autoPlay
         playsInline
         muted
+        onPointerDown={handleVideoPointerDown}
+        onPointerMove={handleVideoPointerMove}
+        onPointerUp={clearLongPressTimer}
+        onPointerCancel={clearLongPressTimer}
         onClick={handleViewfinderTap}
         className={`h-full w-full origin-center object-cover will-change-transform ${
           isPinching || isDialDragging ? '' : 'transition-transform duration-150'
@@ -1611,6 +1748,14 @@ export default function CameraViewfinder({
           className={`pointer-events-none fixed inset-0 z-[5] h-full w-full object-cover blur-[2px] transition-opacity duration-200 ${
             isFreezeFading ? 'opacity-0' : 'opacity-100'
           }`}
+        />
+      )}
+
+      {/* 前置自拍柔光环形常亮补光框（全端支持，暗光自拍均匀提亮面部） */}
+      {isFrontCamera && frontFlashMode === 'ring' && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-[14] border-[22px] border-[#fff7ed]/92 shadow-[inset_0_0_68px_rgba(255,245,230,0.88)]"
         />
       )}
 
@@ -1945,6 +2090,52 @@ export default function CameraViewfinder({
             </svg>
             <span>{timerSeconds > 0 ? `${timerSeconds}s` : '定时'}</span>
           </button>
+
+          {(isFrontCamera || supportsTorch) && (
+            <button
+              type="button"
+              onClick={handleToggleFillLight}
+              aria-label={isFrontCamera ? '切换前置屏幕柔光补光' : '开关后置 LED 补光灯'}
+              className={`pointer-events-auto flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium backdrop-blur-md transition active:scale-90 ${
+                (isFrontCamera && frontFlashMode !== 'off') || (!isFrontCamera && torchOn)
+                  ? 'border-amber-300/60 bg-amber-400/25 text-amber-200'
+                  : 'border-white/15 bg-black/45 text-zinc-300'
+              }`}
+            >
+              <svg
+                className="h-3.5 w-3.5"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+              </svg>
+              <span>
+                {isFrontCamera
+                  ? FRONT_FLASH_MODES.find((m) => m.id === frontFlashMode)?.label || '补光'
+                  : torchOn
+                    ? '补光 开'
+                    : '补光'}
+              </span>
+            </button>
+          )}
+
+          {aeAfLocked && (
+            <button
+              type="button"
+              onClick={() => {
+                unlockAeAf()
+                showToast('已解除 AE/AF 锁定')
+              }}
+              aria-label="解除 AE/AF 对焦曝光锁定"
+              className="pointer-events-auto flex h-7 items-center gap-1 rounded-full border border-amber-300 bg-amber-400/90 px-2.5 text-[11px] font-semibold text-zinc-950 shadow-sm active:scale-90"
+            >
+              <span>AE/AF 锁定</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -2336,6 +2527,14 @@ export default function CameraViewfinder({
         </div>
       </div>
 
+      {/* 前置自拍拍照瞬间柔光全屏补光层 */}
+      {isFrontScreenFlashing && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-[38] bg-[#fffaf0]/95"
+        />
+      )}
+
       {/* 快门闪白遮罩 */}
       <div
         aria-hidden="true"
@@ -2352,6 +2551,8 @@ export default function CameraViewfinder({
           gridMode={gridMode}
           levelEnabled={levelEnabled}
           edgeVisionEnabled={edgeVisionEnabled}
+          qualityMode={qualityMode}
+          watermarkEnabled={watermarkEnabled}
           onSave={handleSaveSettings}
           onClose={() => setIsSettingsOpen(false)}
         />

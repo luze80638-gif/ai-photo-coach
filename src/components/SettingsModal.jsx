@@ -5,6 +5,7 @@ import {
   FREE_GLM_MODELS,
 } from '../utils/glmClient.js'
 import { APP_VERSION } from '../constants/changelog.js'
+import { CAMERA_QUALITY_MODES } from '../constants/cameraPreferences.js'
 import { GRID_MODES } from './CompositionOverlay.jsx'
 
 const CAPTION_MODE_STORAGE_KEY = 'ai_photo_coach_caption_mode_v1'
@@ -44,6 +45,8 @@ export default function SettingsModal({
   gridMode,
   levelEnabled,
   edgeVisionEnabled,
+  qualityMode,
+  watermarkEnabled,
   onSave,
   onClose,
 }) {
@@ -58,6 +61,10 @@ export default function SettingsModal({
   const [nextEdgeVision, setNextEdgeVision] = useState(
     edgeVisionEnabled !== undefined ? Boolean(edgeVisionEnabled) : true,
   )
+  const [nextQualityMode, setNextQualityMode] = useState(qualityMode || 'hd')
+  const [nextWatermarkEnabled, setNextWatermarkEnabled] = useState(
+    Boolean(watermarkEnabled),
+  )
   const [showKey, setShowKey] = useState(false)
 
   const handleSubmit = (e) => {
@@ -70,6 +77,8 @@ export default function SettingsModal({
       gridMode: nextGridMode,
       levelEnabled: nextLevelEnabled,
       edgeVisionEnabled: nextEdgeVision,
+      qualityMode: nextQualityMode,
+      watermarkEnabled: nextWatermarkEnabled,
     })
     onClose()
   }
@@ -81,6 +90,8 @@ export default function SettingsModal({
     setNextGridMode('thirds')
     setNextLevelEnabled(true)
     setNextEdgeVision(true)
+    setNextQualityMode('hd')
+    setNextWatermarkEnabled(false)
   }
 
   return (
@@ -98,7 +109,7 @@ export default function SettingsModal({
         <div className="mb-4 flex items-center justify-between">
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-base font-semibold text-white">AI 导演与相机设置</h2>
+              <h2 className="text-base font-semibold text-white">镜语 · 相机与 AI 设置</h2>
               <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-zinc-300">
                 {APP_VERSION}
               </span>
@@ -120,6 +131,62 @@ export default function SettingsModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {/* 拍照画质与分辨率档位 */}
+          <div>
+            <label className="mb-1.5 flex items-center justify-between text-xs font-medium text-zinc-200">
+              <span>拍照画质 / 分辨率</span>
+              <span className="text-[11px] font-normal text-zinc-400">
+                {CAMERA_QUALITY_MODES.find((m) => m.id === nextQualityMode)?.desc}
+              </span>
+            </label>
+            <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-white/10 bg-black/45 p-1">
+              {CAMERA_QUALITY_MODES.map((item) => {
+                const active = nextQualityMode === item.id
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setNextQualityMode(item.id)}
+                    className={`rounded-xl px-2 py-2 text-[11px] font-medium transition ${
+                      active
+                        ? 'bg-white text-zinc-950 shadow-sm'
+                        : 'text-zinc-300 hover:text-white'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* 极简胶片/徕卡风底部参数水印开关 */}
+          <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-black/40 px-3.5 py-2.5">
+            <div>
+              <p className="text-xs font-medium text-zinc-200">
+                极简底部参数水印（镜语签名）
+              </p>
+              <p className="text-[11px] text-zinc-400">
+                成片底部留白印上斜体「镜语」签名与焦段/滤镜/日期；原始底片无水印
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={nextWatermarkEnabled}
+              onClick={() => setNextWatermarkEnabled((prev) => !prev)}
+              className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
+                nextWatermarkEnabled ? 'bg-amber-400' : 'bg-zinc-600'
+              }`}
+            >
+              <span
+                className={`block h-5 w-5 translate-y-0.5 rounded-full bg-white shadow transition-transform ${
+                  nextWatermarkEnabled ? 'translate-x-5.5' : 'translate-x-0.5'
+                }`}
+              />
+            </button>
+          </div>
+
           {/* 构图参考线 */}
           <div>
             <label className="mb-1.5 flex items-center justify-between text-xs font-medium text-zinc-200">

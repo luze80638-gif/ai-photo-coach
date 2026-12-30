@@ -38,7 +38,7 @@ export default function LaunchScreen({ isStarting, errorMessage, onStart }) {
         style={{ paddingTop: 'max(4px, env(safe-area-inset-top))' }}
       >
         <span className="inline-flex items-center rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[11px] tracking-widest text-white/75">
-          AI PORTRAIT DIRECTOR
+          JINGYU · AI LENS DIRECTOR
         </span>
         <button
           type="button"
@@ -54,14 +54,21 @@ export default function LaunchScreen({ isStarting, errorMessage, onStart }) {
         </button>
       </div>
 
-      {/* 中央主标题与启动按钮 */}
+      {/* 中央主标题（「镜语 · Jingyu」斜体艺术字）与启动按钮 */}
       <div className="relative z-10 flex w-full max-w-sm flex-col items-center text-center">
-        <div className="mb-7 flex flex-col items-center">
-          <h1 className="text-2xl font-semibold tracking-tight text-white">
-            AI 实时人像摄影指导助手
-          </h1>
-          <p className="mt-2.5 text-sm leading-relaxed text-zinc-400">
-            点击下方按钮授权后置摄像头与陀螺仪，进入全屏取景器
+        <div className="mb-6 flex flex-col items-center">
+          <img
+            src="/brand/jingyu-wordmark-light.png"
+            alt="镜语 Jingyu"
+            draggable={false}
+            className="h-24 w-auto object-contain drop-shadow-[0_4px_24px_rgba(255,255,255,0.2)]"
+          />
+          <h1 className="sr-only">镜语 · AI 实时人像摄影导演</h1>
+          <p className="mt-1.5 text-sm font-medium tracking-wide text-zinc-200">
+            AI 实时人像摄影导演
+          </p>
+          <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+            点击下方按钮授权摄像头与陀螺仪，开启实时构图与语音指挥
           </p>
         </div>
 
@@ -77,7 +84,7 @@ export default function LaunchScreen({ isStarting, errorMessage, onStart }) {
               <span>正在申请权限...</span>
             </>
           ) : (
-            <span>开启 AI 摄影导演</span>
+            <span>开启镜语导演</span>
           )}
         </button>
 

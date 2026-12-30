@@ -1,4 +1,5 @@
 import { unlockAudioAndSpeech } from './speech.js'
+import { getCameraQualityConfig } from '../constants/cameraPreferences.js'
 
 /**
  * 跨端硬件权限与多镜头调度工具（iOS Safari / Android Chrome / 华为鸿蒙浏览器）
@@ -117,54 +118,58 @@ function mapCameraError(err) {
 }
 
 /**
- * 申请后置摄像头视频流（首选 1920x1080 高清流，不支持时自动降级 1280x720 / 默认流）
+ * 按画质档位构造由高到低的分辨率降级候选列表，保证 4K / 1080p / 720p 都能平滑兼容
+ */
+function buildResolutionCandidates(qualityMode = 'hd') {
+  const cfg = getCameraQualityConfig(qualityMode)
+  const list = [{ width: { ideal: cfg.idealWidth }, height: { ideal: cfg.idealHeight } }]
+  if (cfg.idealWidth > 1920) {
+    list.push({ width: { ideal: 1920 }, height: { ideal: 1080 } })
+  }
+  if (cfg.idealWidth > 1280) {
+    list.push({ width: { ideal: 1280 }, height: { ideal: 720 } })
+  }
+  list.push({})
+  return list
+}
+
+async function getUserMediaWithFallback(baseVideoConstraint, qualityMode = 'hd') {
+  const candidates = buildResolutionCandidates(qualityMode)
+  let lastErr = null
+
+  for (const res of candidates) {
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        video: { ...baseVideoConstraint, ...res },
+        audio: false,
+      })
+    } catch (err) {
+      lastErr = err
+      if (err?.name !== 'OverconstrainedError') {
+        throw mapCameraError(err)
+      }
+    }
+  }
+
+  try {
+    return await navigator.mediaDevices.getUserMedia({ video: true, audio: false })
+  } catch (err) {
+    throw mapCameraError(err || lastErr)
+  }
+}
+
+/**
+ * 申请后置摄像头视频流（按所选画质档位优先 4K / 1080p / 720p，不支持时自动平滑降级）
  * @returns {Promise<MediaStream>}
  */
-async function requestRearCamera() {
+async function requestRearCamera(qualityMode = 'hd') {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     throw new Error(
       '当前浏览器环境无法调用摄像头，请确认通过 HTTPS 地址访问并使用系统浏览器打开。',
     )
   }
 
-  const primaryConstraints = {
-    video: {
-      facingMode: 'environment',
-      width: { ideal: 1920 },
-      height: { ideal: 1080 },
-    },
-    audio: false,
-  }
-
-  try {
-    return await navigator.mediaDevices.getUserMedia(primaryConstraints)
-  } catch (err) {
-    if (err?.name === 'OverconstrainedError') {
-      try {
-        return await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: 'environment',
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-          },
-          audio: false,
-        })
-      } catch {
-        try {
-          return await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: 'environment' },
-            audio: false,
-          })
-        } catch {
-          return await navigator.mediaDevices.getUserMedia({
-            video: true,
-            audio: false,
-          })
-        }
-      }
-    }
-    throw mapCameraError(err)
-  }
+  return getUserMediaWithFallback({ facingMode: 'environment' }, qualityMode)
 }
 
 function classifyCameraLabel(rawLabel, index) {
@@ -305,7 +310,11 @@ export function getLensDisplayTag(activeDeviceId, rearLensMap, cameras = []) {
 /**
  * 切换到指定摄像头（先释放旧轨，避免安卓/鸿蒙部分机型报摄像头占用错误）
  */
-export async function switchCameraByDeviceId(currentStream, deviceId) {
+export async function switchCameraByDeviceId(
+  currentStream,
+  deviceId,
+  qualityMode = 'hd',
+) {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error('当前环境不支持切换摄像头')
   }
@@ -315,43 +324,20 @@ export async function switchCameraByDeviceId(currentStream, deviceId) {
     await waitMs(40)
   }
 
-  try {
-    return await navigator.mediaDevices.getUserMedia({
-      video: {
-        deviceId: { exact: deviceId },
-        width: { ideal: 1920 },
-        height: { ideal: 1080 },
-      },
-      audio: false,
-    })
-  } catch (err) {
-    if (err?.name === 'OverconstrainedError') {
-      try {
-        return await navigator.mediaDevices.getUserMedia({
-          video: {
-            deviceId: { exact: deviceId },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-          },
-          audio: false,
-        })
-      } catch {
-        return await navigator.mediaDevices.getUserMedia({
-          video: { deviceId: { exact: deviceId } },
-          audio: false,
-        })
-      }
-    }
-    throw mapCameraError(err)
-  }
+  return getUserMediaWithFallback({ deviceId: { exact: deviceId } }, qualityMode)
 }
 
 /**
  * 切换到前置或后置摄像头（先释放旧轨，确保安卓/华为鸿蒙切换前后置不报设备占用错误）
  * @param {MediaStream | null} currentStream
  * @param {'environment' | 'user'} targetFacing
+ * @param {'ultra' | 'hd' | 'smooth'} qualityMode
  */
-export async function requestCameraByFacing(currentStream, targetFacing = 'environment') {
+export async function requestCameraByFacing(
+  currentStream,
+  targetFacing = 'environment',
+  qualityMode = 'hd',
+) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     throw new Error('当前环境不支持切换前后置摄像头')
   }
@@ -361,38 +347,10 @@ export async function requestCameraByFacing(currentStream, targetFacing = 'envir
   }
 
   const facing = targetFacing === 'user' ? 'user' : 'environment'
-  let nextStream = null
-
-  try {
-    nextStream = await navigator.mediaDevices.getUserMedia({
-      video: {
-        facingMode: facing,
-        width: { ideal: 1920 },
-        height: { ideal: 1080 },
-      },
-      audio: false,
-    })
-  } catch (err) {
-    if (err?.name === 'OverconstrainedError') {
-      try {
-        nextStream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: facing,
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-          },
-          audio: false,
-        })
-      } catch {
-        nextStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: facing },
-          audio: false,
-        })
-      }
-    } else {
-      throw mapCameraError(err)
-    }
-  }
+  const nextStream = await getUserMediaWithFallback(
+    { facingMode: facing },
+    qualityMode,
+  )
 
   const cameras = await listAvailableCameras()
   const activeDeviceId =
@@ -407,33 +365,34 @@ export async function requestCameraByFacing(currentStream, targetFacing = 'envir
 }
 
 /**
- * 从后台切回前台或视频轨被系统终止后，重新拉起摄像头流
- * 优先按当前前后置方向与原镜头 deviceId 重连，若设备 ID 失效则自动回退同方向默认镜头
+ * 从后台切回前台或画质切换后，重新拉起摄像头流
+ * 优先按当前前后置方向、画质档位与原镜头 deviceId 重连，若设备 ID 失效则自动回退同方向默认镜头
  */
 export async function reacquireCameraStream(
   currentStream,
   preferredDeviceId = '',
   preferredFacing = 'environment',
+  qualityMode = 'hd',
 ) {
-  if (currentStream) {
-    currentStream.getTracks().forEach((track) => track.stop())
+  if (stopStreamTracks(currentStream)) {
+    await waitMs(40)
   }
 
   if (preferredFacing === 'user') {
-    return requestCameraByFacing(null, 'user')
+    return requestCameraByFacing(null, 'user', qualityMode)
   }
 
   let nextStream = null
   if (preferredDeviceId) {
     try {
-      nextStream = await switchCameraByDeviceId(null, preferredDeviceId)
+      nextStream = await switchCameraByDeviceId(null, preferredDeviceId, qualityMode)
     } catch {
       nextStream = null
     }
   }
 
   if (!nextStream) {
-    nextStream = await requestRearCamera()
+    nextStream = await requestRearCamera(qualityMode)
   }
 
   const cameras = await listAvailableCameras()
@@ -496,7 +455,7 @@ export async function requestCompatibleCamera(
 /**
  * 在用户点击启动按钮时一次性请求并解锁：陀螺仪、语音/音频引擎与后置摄像头，拿流后再安全锁竖屏
  */
-export async function requestStage1Permissions() {
+export async function requestStage1Permissions(qualityMode = 'hd') {
   // 1. 必须在用户点击手势的同步阶段立即触发 iOS 陀螺仪权限与语音/音频解锁
   unlockAudioAndSpeech()
   const gyroPromise = requestGyroscopePermission()
@@ -504,7 +463,7 @@ export async function requestStage1Permissions() {
   const gyroPermission = await gyroPromise
 
   // 2. 先申请后置摄像头权限（避免部分 vivo/国产浏览器在权限弹窗前抢全屏导致视频层黑屏）
-  const stream = await requestRearCamera()
+  const stream = await requestRearCamera(qualityMode)
   tryLockPortraitSafely()
 
   const cameras = await listAvailableCameras()

@@ -2,10 +2,19 @@
  * 应用版本号与更新公告配置（每次 Git 迭代同步更新）
  */
 
-export const APP_VERSION = 'v1.9.0'
+export const APP_VERSION = 'v1.9.1'
 export const LAST_SEEN_VERSION_KEY = 'ai_photo_coach_last_seen_version_v1'
 
 export const CHANGELOG = [
+  {
+    version: 'v1.9.1',
+    date: '2026-12-30',
+    title: '内置 6 款人像摆姿升级为轻颜风精绘单线白描',
+    highlights: [
+      '彻底替换手写 SVG 粗糙轮廓，上线 6 款轻颜/醒图风精绘时尚单线白描透明底高清 PNG（真实 7.5 头身比例、发丝流向与优雅手势）',
+      '采用模块化 `public/poses/*.png` 资源结构（单张仅 29–55 KB，配合 Cloudflare 缓存秒开），后续随时可单张微调或扩充更多姿势预设',
+    ],
+  },
   {
     version: 'v1.9.0',
     date: '2026-12-30',

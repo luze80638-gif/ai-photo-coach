@@ -232,7 +232,7 @@ export default function PosePickerBar({
           )
         })}
 
-        {/* 6 款精绘内置预设 */}
+        {/* 6 款精绘轻颜风内置预设 */}
         {POSE_TEMPLATES.map((pose) => {
           const isSelected = pose.id === activePoseId
           return (
@@ -246,26 +246,17 @@ export default function PosePickerBar({
                   : 'border-white/12 bg-white/5 text-zinc-200'
               }`}
             >
-              <svg
-                viewBox="0 0 300 400"
-                className="h-12 w-10"
-                style={{
-                  transform: isSelected && mirrored ? 'scaleX(-1)' : undefined,
-                }}
-              >
-                <g
-                  fill="currentColor"
-                  fillOpacity="0.14"
-                  stroke="currentColor"
-                  strokeWidth="6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  {(pose.silhouettePaths || []).map((d, idx) => (
-                    <path key={idx} d={d} />
-                  ))}
-                </g>
-              </svg>
+              <div className="flex h-12 w-10 items-center justify-center overflow-hidden rounded-lg bg-zinc-900/85 p-0.5">
+                <img
+                  src={pose.imageUrl}
+                  alt={pose.name}
+                  loading="lazy"
+                  className="h-full w-full object-contain"
+                  style={{
+                    transform: isSelected && mirrored ? 'scaleX(-1)' : undefined,
+                  }}
+                />
+              </div>
               <span className="mt-1 max-w-full truncate text-[10px] font-medium">
                 {pose.name}
               </span>

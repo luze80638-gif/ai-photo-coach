@@ -4,3 +4,6 @@
 /mediapipe/wasm/*.wasm
   Content-Type: application/wasm
   Cache-Control: public, max-age=31536000, immutable
+
+/poses/*
+  Cache-Control: public, max-age=86400

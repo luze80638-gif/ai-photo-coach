@@ -29,7 +29,7 @@
 
 ## 2026-12-30：vivo/安卓黑屏与切镜头丝滑度专项修复
 - **v1.8.1：修复 vivo/安卓开屏黑屏与自动切镜头黑屏卡顿**（`c4313fb`）：移除开流第 0 毫秒无意义的 `zoom=1`、`exposureCompensation=0` 与冗余 `focusMode` 并发 `applyConstraints` 轰炸；调整 `requestStage1Permissions` 拿流后再安全锁竖屏（跳过部分国产自带浏览器易冲突的 `requestFullscreen`）；新增 `requestCompatibleCamera` 与 2.5 秒首帧黑屏看门狗（自动降级拉流 + 恢复诊断浮层）；优化多镜头切换（融合多摄走零黑屏原生光学变焦、拿到新流立刻 `setStream`、双帧预绘定格遮罩 + `requestVideoFrameCallback` 真实首帧解码后 `220ms` 淡出）。
-- **v1.9.0：高质感柔光姿势引导 & 照片一键提取人像轮廓 + 开源学术致谢栏**（本次迭代）：
+- **v1.9.0：高质感柔光姿势引导 & 照片一键提取人像轮廓 + 开源学术致谢栏**（`4af1fb6`）：
   - **视觉重绘**：重构 `poseTemplates.js` 与 `PoseTemplateOverlay.jsx`，将 6 款内置预设升级为三层精细结构（1.5px 连续柔光纯白外轮廓 + 6% 极淡磨砂剪影 + 0.95px 内部层次线 + 眼线/脚底微标），并新增透明度（15%–95%）与大小缩放（75%–130%）持久化调节。
   - **照片一键提取姿势**：新增 `poseExtractor.js`，复用已自托管的 MediaPipe `pose_landmarker_lite.task` 并开启 `outputSegmentationMasks: true`（0 KB 额外模型体积），纯前端去除杂乱背景提取平滑纯白人体外轮廓与内部细节线（无真人时优雅降级为居中加权 Sobel 线稿），同时支持「纯白线稿 / 半透明原图叠影」一键切换与本地保存最多 6 个自建姿势。
   - **开源致谢与论文引用**：在 `changelog.js` 与 `LaunchScreen.jsx` 历史版本弹窗新增 `references` 致谢展示栏。
@@ -39,3 +39,4 @@
     - `hpc203/informative-drawings-onnxrun-cpp-py`（线稿模型 ONNX 轻量化推理参考）
     - `imgly/background-removal-js`（纯浏览器端侧人像分割工程架构参考）
     - `slaycamera/composition-guides`、`leisure-cat/ai-photo-poses`、`jellydn/ai-photo-coach`（移动人像构图与摆姿引导 UI 参考）
+- **v1.9.1：6 款内置人像摆姿升级为轻颜风精绘单线白描 PNG**（本次迭代）：彻底替换手写 SVG 贝塞尔轮廓，生成并精细抠出 6 张纯白抗锯齿透明底 `600×800` 高清白描 PNG 放入 `public/poses/`（单张 29–55 KB，配合 `public/_headers` 边缘缓存），重构 `poseTemplates.js`、`PoseTemplateOverlay.jsx` 与 `PosePickerBar.jsx` 支持模块化一键替换与扩充。

@@ -54,12 +54,21 @@ import {
   saveFilterIntensity,
 } from '../constants/filters.js'
 import {
-  getPoseTemplateById,
+  findPoseById,
+  loadCustomPoses,
+  loadPoseDisplayMode,
   loadPoseMirrored,
+  loadPoseOpacity,
+  loadPoseScale,
   loadPoseTemplateId,
+  saveCustomPoses,
+  savePoseDisplayMode,
   savePoseMirrored,
+  savePoseOpacity,
+  savePoseScale,
   savePoseTemplateId,
 } from '../constants/poseTemplates.js'
+import { extractPoseFromPhotoFile } from '../utils/poseExtractor.js'
 import CompositionOverlay, {
   GRID_MODES,
   loadGridMode,
@@ -168,7 +177,12 @@ export default function CameraViewfinder({
   const [timerSeconds, setTimerSeconds] = useState(() => loadTimerSeconds())
   const [countdownLeft, setCountdownLeft] = useState(null)
   const [activePoseId, setActivePoseId] = useState(() => loadPoseTemplateId())
+  const [customPoses, setCustomPoses] = useState(() => loadCustomPoses())
   const [poseMirrored, setPoseMirrored] = useState(() => loadPoseMirrored())
+  const [poseOpacity, setPoseOpacity] = useState(() => loadPoseOpacity())
+  const [poseScale, setPoseScale] = useState(() => loadPoseScale())
+  const [poseDisplayMode, setPoseDisplayMode] = useState(() => loadPoseDisplayMode())
+  const [isExtractingPose, setIsExtractingPose] = useState(false)
   const [isPosePickerOpen, setIsPosePickerOpen] = useState(false)
 
   // v1.8.0：实时人像滤镜 + 自定义调色工坊 + 拍后无损底片相册
@@ -379,7 +393,10 @@ export default function CameraViewfinder({
     },
   })
 
-  const activePoseTemplate = getPoseTemplateById(activePoseId)
+  const activePoseTemplate = useMemo(
+    () => findPoseById(activePoseId, customPoses),
+    [activePoseId, customPoses],
+  )
 
   const handleViewfinderTap = (e) => {
     if (isPosePickerOpen) {
@@ -998,14 +1015,77 @@ export default function CameraViewfinder({
   const handleSelectPose = (poseId) => {
     const saved = savePoseTemplateId(poseId)
     setActivePoseId(saved)
-    const tpl = getPoseTemplateById(saved)
+    const tpl = findPoseById(saved, customPoses)
     showToast(tpl ? `摆姿模板：${tpl.name}` : '已关闭摆姿模板')
+  }
+
+  const handleImportPosePhoto = async (file) => {
+    if (!file || isExtractingPose) return
+    setIsExtractingPose(true)
+    try {
+      const extracted = await extractPoseFromPhotoFile(file)
+      const nextIndex = customPoses.length + 1
+      const newPose = {
+        id: `custom_pose_${Date.now()}`,
+        name: `参考姿 ${nextIndex}`,
+        tag: extracted.usedAiSegmentation ? 'AI抠图' : '照片线稿',
+        tip: '已从参考图提取轮廓，可切换「线稿 / 叠影」或微调透明度与大小',
+        directorHint:
+          '用户导入的自定义参考姿势构图（请帮助人物对齐参考构图比例、头肩姿态与自然光影）',
+        isCustom: true,
+        lineartDataUrl: extracted.lineartDataUrl,
+        ghostDataUrl: extracted.ghostDataUrl,
+        usedAiSegmentation: extracted.usedAiSegmentation,
+        createdAt: Date.now(),
+      }
+      setCustomPoses((prev) => saveCustomPoses([newPose, ...prev]))
+      const savedId = savePoseTemplateId(newPose.id)
+      setActivePoseId(savedId)
+      const mode = savePoseDisplayMode('lineart')
+      setPoseDisplayMode(mode)
+      showToast(
+        extracted.usedAiSegmentation
+          ? '已 AI 抠出干净人像轮廓！可切线稿/叠影'
+          : '已提取照片线稿，也可切换原图叠影模式',
+      )
+    } catch (err) {
+      showToast(err?.message || '提取照片姿势失败，请换一张图试试')
+    } finally {
+      setIsExtractingPose(false)
+    }
+  }
+
+  const handleDeleteCustomPose = (poseId) => {
+    setCustomPoses((prev) =>
+      saveCustomPoses(prev.filter((p) => p.id !== poseId)),
+    )
+    if (activePoseId === poseId) {
+      const cleared = savePoseTemplateId('')
+      setActivePoseId(cleared)
+    }
+    showToast('已删除自建姿势模板')
   }
 
   const handleTogglePoseMirror = () => {
     setPoseMirrored((prev) => {
       const next = savePoseMirrored(!prev)
-      showToast(next ? '摆姿线框已镜像翻转' : '摆姿线框已恢复默认方向')
+      showToast(next ? '摆姿模板已左右镜像翻转' : '摆姿模板已恢复默认方向')
+      return next
+    })
+  }
+
+  const handleChangePoseOpacity = (nextVal) => {
+    setPoseOpacity(savePoseOpacity(nextVal))
+  }
+
+  const handleChangePoseScale = (nextVal) => {
+    setPoseScale(savePoseScale(nextVal))
+  }
+
+  const handleTogglePoseDisplayMode = () => {
+    setPoseDisplayMode((prev) => {
+      const next = savePoseDisplayMode(prev === 'ghost' ? 'lineart' : 'ghost')
+      showToast(next === 'ghost' ? '已切换：半透明原图叠影' : '已切换：纯白 AI 轮廓线稿')
       return next
     })
   }
@@ -2027,10 +2107,13 @@ export default function CameraViewfinder({
         }
       />
 
-      {/* 半透明人像 Pose 摆姿线框模板叠层（自动贴合当前画幅，不拍入成片） */}
+      {/* 高质感人像 Pose 柔光剪影 / 导入照片姿势叠层（自动贴合当前画幅，不拍入成片） */}
       <PoseTemplateOverlay
         template={activePoseTemplate}
         mirrored={poseMirrored}
+        opacity={poseOpacity}
+        scale={poseScale}
+        displayMode={poseDisplayMode}
         aspectMode={aspectMode}
       />
 
@@ -2129,9 +2212,19 @@ export default function CameraViewfinder({
       ) : isPosePickerOpen ? (
         <PosePickerBar
           activePoseId={activePoseId}
+          customPoses={customPoses}
           mirrored={poseMirrored}
+          opacity={poseOpacity}
+          scale={poseScale}
+          displayMode={poseDisplayMode}
+          isExtracting={isExtractingPose}
           onSelectPose={handleSelectPose}
+          onImportPhotoFile={handleImportPosePhoto}
+          onDeleteCustomPose={handleDeleteCustomPose}
           onToggleMirror={handleTogglePoseMirror}
+          onChangeOpacity={handleChangePoseOpacity}
+          onChangeScale={handleChangePoseScale}
+          onToggleDisplayMode={handleTogglePoseDisplayMode}
           onClose={() => setIsPosePickerOpen(false)}
         />
       ) : isFilterPickerOpen ? (

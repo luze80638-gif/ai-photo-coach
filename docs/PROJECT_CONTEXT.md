@@ -19,15 +19,16 @@
 ## 3. 核心目录结构
 - `functions/api/glm.js`：云端同源代理函数（保护 API Key + 消除移动端 CORS）
 - `public/mediapipe/`：自托管 MediaPipe WASM 运行时与 `pose_landmarker_lite.task`（配合 `public/_headers` 强缓存，国内免 Google CDN）
-- `src/constants/changelog.js`：统一版本号（当前 `v1.8.1`）与启动页更新公告/历史版本记录
+- `src/constants/changelog.js`：统一版本号（当前 `v1.9.0`）、启动页更新公告及开源/学术参考致谢记录
 - `src/constants/filters.js`：内置 7 款人像滤镜 + 自定义调色配方 `localStorage` 持久化 + 统一预览/Canvas/拍后重渲染引擎
-- `src/constants/poseTemplates.js`：6 款高频人像 Pose 矢量轮廓模板与左右镜像持久化
+- `src/constants/poseTemplates.js`：6 款轻颜风三层柔光人像剪影模板 + 用户导入自定义姿势（最多 6 个）及透明度/缩放/模式持久化
+- `src/utils/poseExtractor.js`：端侧零上传「照片一键提取人像轮廓」引擎（复用已自托管 MediaPipe `outputSegmentationMasks` 去除杂乱背景 + 掩码梯度外轮廓 + 内部轻 Sobel 细节线 + 半透明叠影双模式）
 - `src/App.jsx`：顶层权限启动流转、多摄像头流生命周期与切镜头调度
 - `src/components/LaunchScreen.jsx`：启动引导页（点击一次性解锁摄像头/陀螺仪/语音/全屏）
 - `src/components/CameraViewfinder.jsx`：全屏取景器主界面（HUD、快门、对焦框、AR 引导、对比图触发）
 - `src/components/ZoomControl.jsx`：iPhone 相机风格变焦组件（快捷圆钮 + 滑动展开 0.1x 刻度尺 + 松手自动收起）
 - `src/components/CompositionOverlay.jsx`：画幅遮罩（全屏/3:4/1:1）+ 4 档构图参考线（自动贴合画幅框）+ 中央 60/120fps 动态水平仪
-- `src/components/PoseTemplateOverlay.jsx` & `src/components/PosePickerBar.jsx`：半透明人像 Pose 线框叠层（支持左右翻转与画幅贴合）及底部横向模板选择条
+- `src/components/PoseTemplateOverlay.jsx` & `src/components/PosePickerBar.jsx`：高质感柔光剪影/自建照片姿势叠层（支持纯白线稿/原图叠影双模式、左右翻转、透明度与缩放调节及画幅贴合）与底部导入选择条
 - `src/components/FilterPickerBar.jsx` & `src/components/FilterStudioSheet.jsx`：底部滤镜选择与强度条 + 半屏实时预览「自定义调色滤镜工坊」抽屉
 - `src/utils/aspectRatio.js`：画幅比例（全屏/3:4/1:1）与倒计时快门（关/3s/5s）持久化及裁切计算
 - `src/components/ArTargetBox.jsx`：大模型归一化坐标 `[x, y, w, h]` 圆角虚线对齐框（琥珀黄/翠绿）

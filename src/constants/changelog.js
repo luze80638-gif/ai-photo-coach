@@ -2,10 +2,43 @@
  * 应用版本号与更新公告配置（每次 Git 迭代同步更新）
  */
 
-export const APP_VERSION = 'v1.8.1'
+export const APP_VERSION = 'v1.9.0'
 export const LAST_SEEN_VERSION_KEY = 'ai_photo_coach_last_seen_version_v1'
 
 export const CHANGELOG = [
+  {
+    version: 'v1.9.0',
+    date: '2026-12-30',
+    title: '高质感柔光姿势引导 & 照片一键提取人像轮廓',
+    highlights: [
+      '全面重绘 6 款内置人像摆姿模板：告别粗糙粗虚线，升级为 1.5px 连续柔光白线 + 6% 极淡磨砂剪影 + 内部细节线 + 眼线/脚底微标',
+      '新增「+ 导入照片」一键提取姿势：复用已自托管的 MediaPipe PoseLandmarker 人像分割掩码（0 KB 额外模型体积），端侧零上传自动去除杂乱背景并生成干净纯白轮廓',
+      '导入姿势支持「纯白线稿 / 半透明原图叠影」一键切换，最多保存 6 个自建姿势随时复用，全模板支持透明度（15%–95%）与大小缩放（75%–130%）微调',
+      '历史版本公告新增「参考开源项目与学术资料」致谢栏，持续记录技术演进脉络',
+    ],
+    references: [
+      {
+        name: 'MediaPipe Pose Landmarker (Segmentation)',
+        url: 'https://github.com/google-ai-edge/mediapipe',
+        note: 'Google AI Edge 端侧人体关键点与像素级人像分割掩码',
+      },
+      {
+        name: 'Informative Drawings (CVPR 2022)',
+        url: 'https://github.com/carolineec/informative-drawings',
+        note: 'CVPR 语义线稿提取论文与参考思路',
+      },
+      {
+        name: 'IMG.LY Background Removal JS',
+        url: 'https://github.com/imgly/background-removal-js',
+        note: '纯浏览器端侧人像分割工程参考',
+      },
+      {
+        name: 'SlayCamera Composition Guides',
+        url: 'https://github.com/slaycamera/composition-guides',
+        note: '移动人像构图与摆姿视觉参考',
+      },
+    ],
+  },
   {
     version: 'v1.8.1',
     date: '2026-12-30',
@@ -67,6 +100,13 @@ export const CHANGELOG = [
       '新增自托管 MediaPipe 33 点人体关键点检测（本地精准判断切脚踝、头顶留白与人物居中，后台懒加载免国内 CDN 卡顿）',
       '升级端云协同：调用 GLM 视觉大模型时自动附带端侧量化光影与人体坐标，导演建议更精准',
       '启动页新增当前版本号显示与历史版本更新公告',
+    ],
+    references: [
+      {
+        name: 'Google MediaPipe Tasks Vision',
+        url: 'https://github.com/google-ai-edge/mediapipe',
+        note: '端侧 33 点人体骨骼关键点检测模型与 WASM 运行时',
+      },
     ],
   },
   {

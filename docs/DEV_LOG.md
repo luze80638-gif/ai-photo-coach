@@ -28,4 +28,14 @@
 - **v1.8.0：实时人像滤镜 + 自定义调色工坊 + 拍后无损换滤镜**（`036080c`）：新增 `filters.js`、`FilterPickerBar.jsx` 与 `FilterStudioSheet.jsx`，内置 7 款人像滤镜（支持 `0%–100%` 强度调节与预览/成片/对比图统一色彩渲染）并支持上半屏实时取景自调 6 项核心色彩参数+叠色/黑白保存至 `localStorage`；升级 `photoCapture.js` 双输出无损原始底片（保留最近 8 张并自动回收 Blob URL 防内存溢出）及双标签 `ComparisonModal.jsx` 支持拍后无损换滤镜、按住对比原图与保存；发给 GLM 的 640px 抽帧严格保持无滤镜原色。
 
 ## 2026-12-30：vivo/安卓黑屏与切镜头丝滑度专项修复
-- **v1.8.1：修复 vivo/安卓开屏黑屏与自动切镜头黑屏卡顿**（本次迭代）：移除开流第 0 毫秒无意义的 `zoom=1`、`exposureCompensation=0` 与冗余 `focusMode` 并发 `applyConstraints` 轰炸；调整 `requestStage1Permissions` 拿流后再安全锁竖屏（跳过部分国产自带浏览器易冲突的 `requestFullscreen`）；新增 `requestCompatibleCamera` 与 2.5 秒首帧黑屏看门狗（自动降级拉流 + 恢复诊断浮层）；优化多镜头切换（融合多摄走零黑屏原生光学变焦、拿到新流立刻 `setStream`、双帧预绘定格遮罩 + `requestVideoFrameCallback` 真实首帧解码后 `220ms` 淡出）。
+- **v1.8.1：修复 vivo/安卓开屏黑屏与自动切镜头黑屏卡顿**（`c4313fb`）：移除开流第 0 毫秒无意义的 `zoom=1`、`exposureCompensation=0` 与冗余 `focusMode` 并发 `applyConstraints` 轰炸；调整 `requestStage1Permissions` 拿流后再安全锁竖屏（跳过部分国产自带浏览器易冲突的 `requestFullscreen`）；新增 `requestCompatibleCamera` 与 2.5 秒首帧黑屏看门狗（自动降级拉流 + 恢复诊断浮层）；优化多镜头切换（融合多摄走零黑屏原生光学变焦、拿到新流立刻 `setStream`、双帧预绘定格遮罩 + `requestVideoFrameCallback` 真实首帧解码后 `220ms` 淡出）。
+- **v1.9.0：高质感柔光姿势引导 & 照片一键提取人像轮廓 + 开源学术致谢栏**（本次迭代）：
+  - **视觉重绘**：重构 `poseTemplates.js` 与 `PoseTemplateOverlay.jsx`，将 6 款内置预设升级为三层精细结构（1.5px 连续柔光纯白外轮廓 + 6% 极淡磨砂剪影 + 0.95px 内部层次线 + 眼线/脚底微标），并新增透明度（15%–95%）与大小缩放（75%–130%）持久化调节。
+  - **照片一键提取姿势**：新增 `poseExtractor.js`，复用已自托管的 MediaPipe `pose_landmarker_lite.task` 并开启 `outputSegmentationMasks: true`（0 KB 额外模型体积），纯前端去除杂乱背景提取平滑纯白人体外轮廓与内部细节线（无真人时优雅降级为居中加权 Sobel 线稿），同时支持「纯白线稿 / 半透明原图叠影」一键切换与本地保存最多 6 个自建姿势。
+  - **开源致谢与论文引用**：在 `changelog.js` 与 `LaunchScreen.jsx` 历史版本弹窗新增 `references` 致谢展示栏。
+  - **本期参考开源项目与学术资料**：
+    - `google-ai-edge/mediapipe`（`@mediapipe/tasks-vision` Pose Landmarker & 人像分割掩码 API）
+    - `carolineec/informative-drawings`（CVPR 2022 论文 *Informative Drawings* 语义线稿提取设计思路）
+    - `hpc203/informative-drawings-onnxrun-cpp-py`（线稿模型 ONNX 轻量化推理参考）
+    - `imgly/background-removal-js`（纯浏览器端侧人像分割工程架构参考）
+    - `slaycamera/composition-guides`、`leisure-cat/ai-photo-poses`、`jellydn/ai-photo-coach`（移动人像构图与摆姿引导 UI 参考）

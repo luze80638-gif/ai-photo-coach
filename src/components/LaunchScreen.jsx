@@ -195,6 +195,28 @@ export default function LaunchScreen({ isStarting, errorMessage, onStart }) {
                       </li>
                     ))}
                   </ul>
+
+                  {Array.isArray(release.references) && release.references.length > 0 && (
+                    <div className="mt-2.5 border-t border-white/10 pt-2">
+                      <p className="mb-1 text-[10px] font-medium text-zinc-400">
+                        参考开源项目与学术资料
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {release.references.map((ref, rIdx) => (
+                          <a
+                            key={rIdx}
+                            href={ref.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={ref.note || ref.name}
+                            className="inline-flex items-center rounded-full border border-sky-400/25 bg-sky-500/10 px-2 py-0.5 text-[10px] text-sky-200 hover:bg-sky-500/20"
+                          >
+                            {ref.name}
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

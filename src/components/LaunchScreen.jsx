@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   APP_VERSION,
   CHANGELOG,
@@ -7,14 +7,57 @@ import {
 } from '../constants/changelog.js'
 
 /**
- * 「镜语 · Jingyu」哈苏极简黑白启动页（v2.1.0）
+ * 「镜语 · Jingyu」哈苏极简黑白启动页（v2.1.2）
  * - 纯粹暗夜单色美学（#050507 + #fafafa），大面积呼吸留白托起斜体行楷签名艺术字
- * - 去掉厚重公告卡片，更新日志与开源致谢收敛为底部一行克制细字，点击展开毛玻璃抽屉
+ * - 底部一行克制入口提供「更新日志与开源致谢」及「安装到桌面」两步指引（已从主屏幕打开时自动隐藏安装入口）
  */
+
+function detectStandaloneMode() {
+  if (typeof window === 'undefined') return false
+  return Boolean(
+    window.navigator?.standalone === true ||
+      window.matchMedia?.('(display-mode: standalone)')?.matches,
+  )
+}
 
 export default function LaunchScreen({ isStarting, errorMessage, onStart }) {
   const [isUnseen, setIsUnseen] = useState(() => hasUnseenUpdate())
   const [showHistory, setShowHistory] = useState(false)
+  const [showInstallGuide, setShowInstallGuide] = useState(false)
+  const [isStandalone, setIsStandalone] = useState(() => detectStandaloneMode())
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null)
+
+  useEffect(() => {
+    const handleBeforeInstall = (e) => {
+      e.preventDefault()
+      setDeferredInstallPrompt(e)
+    }
+    const handleAppInstalled = () => {
+      setDeferredInstallPrompt(null)
+      setIsStandalone(true)
+      setShowInstallGuide(false)
+    }
+    window.addEventListener('beforeinstallprompt', handleBeforeInstall)
+    window.addEventListener('appinstalled', handleAppInstalled)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstall)
+      window.removeEventListener('appinstalled', handleAppInstalled)
+    }
+  }, [])
+
+  const handleTriggerNativeInstall = async () => {
+    if (!deferredInstallPrompt) return
+    try {
+      deferredInstallPrompt.prompt()
+      const choice = await deferredInstallPrompt.userChoice
+      if (choice?.outcome === 'accepted') {
+        setDeferredInstallPrompt(null)
+        setShowInstallGuide(false)
+      }
+    } catch {
+      // 忽略异常，保留下方手动步骤指引
+    }
+  }
 
   const latestRelease = CHANGELOG[0]
 
@@ -109,26 +152,115 @@ export default function LaunchScreen({ isStarting, errorMessage, onStart }) {
         )}
       </section>
 
-      {/* 底部极简一行细字入口（替代厚重卡片，点开查看完整日志与开源致谢） */}
+      {/* 底部极简一行细字入口：更新日志 + 安装到桌面指引 */}
       <footer
-        className="relative z-10 flex w-full max-w-sm flex-col items-center"
+        className="relative z-10 flex w-full max-w-sm flex-col items-center gap-2"
         style={{ paddingBottom: 'max(6px, env(safe-area-inset-bottom))' }}
       >
-        {latestRelease && (
-          <button
-            type="button"
-            onClick={handleOpenHistory}
-            className="inline-flex max-w-full items-center gap-2 text-[11px] font-light tracking-wide text-white/45 transition hover:text-white/85 active:opacity-70"
-          >
-            <span className="truncate">
-              {latestRelease.version} · {latestRelease.title}
-            </span>
-            <span className="shrink-0 text-white/70 underline underline-offset-4">
-              日志
-            </span>
-          </button>
-        )}
+        <div className="inline-flex max-w-full items-center gap-2.5 text-[11px] font-light tracking-wide text-white/50">
+          {latestRelease && (
+            <button
+              type="button"
+              onClick={handleOpenHistory}
+              className="inline-flex max-w-[200px] items-center gap-1.5 transition hover:text-white/90 active:opacity-70"
+            >
+              <span className="truncate">{latestRelease.version} 更新日志</span>
+            </button>
+          )}
+          {!isStandalone && (
+            <>
+              <span className="opacity-40">·</span>
+              <button
+                type="button"
+                onClick={() => setShowInstallGuide(true)}
+                className="shrink-0 text-white/75 underline underline-offset-4 transition hover:text-white active:opacity-70"
+              >
+                安装到桌面
+              </button>
+            </>
+          )}
+        </div>
       </footer>
+
+      {/* 安装到手机桌面 2 步指引弹窗（全屏无地址栏原生体验） */}
+      {showInstallGuide && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="安装镜语到手机桌面"
+          className="fixed inset-0 z-40 flex items-end justify-center bg-black/80 p-4 backdrop-blur-md sm:items-center"
+          onClick={() => setShowInstallGuide(false)}
+        >
+          <div
+            className="flex w-full max-w-sm flex-col rounded-3xl border border-white/12 bg-[#0b0b0e]/95 p-5 text-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3.5 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <img
+                  src="/icons/icon-192.png"
+                  alt="镜语桌面图标"
+                  className="h-9 w-9 rounded-xl border border-white/15"
+                />
+                <div>
+                  <h2 className="text-sm font-medium text-white">安装「镜语」到手机桌面</h2>
+                  <p className="text-[11px] font-light text-zinc-400">
+                    安装后全屏启动，无浏览器地址栏遮挡
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowInstallGuide(false)}
+                aria-label="关闭安装指引"
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-white/[0.05] text-xs text-zinc-300 active:scale-90"
+              >
+                ✕
+              </button>
+            </div>
+
+            {deferredInstallPrompt && (
+              <button
+                type="button"
+                onClick={handleTriggerNativeInstall}
+                className="mb-3.5 w-full rounded-full bg-white py-2.5 text-xs font-semibold tracking-wider text-[#050507] active:scale-95"
+              >
+                立即一键安装到桌面
+              </button>
+            )}
+
+            <div className="space-y-2.5 text-left text-xs leading-relaxed">
+              <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
+                <p className="mb-1.5 font-medium text-white">
+                  iPhone（请使用 Safari 浏览器）
+                </p>
+                <ol className="list-decimal space-y-1 pl-4 text-[11px] font-light text-zinc-300">
+                  <li>点击屏幕底部中间的「分享」图标（方框带向上箭头）</li>
+                  <li>下滑找到并点击「添加到主屏幕」→ 右上角点「添加」</li>
+                </ol>
+              </div>
+
+              <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
+                <p className="mb-1.5 font-medium text-white">
+                  安卓 / 华为 / vivo 手机
+                </p>
+                <ol className="list-decimal space-y-1 pl-4 text-[11px] font-light text-zinc-300">
+                  <li>Chrome / Edge：点菜单「⋮」→「添加到主屏幕 / 安装应用」</li>
+                  <li>自带浏览器：点底部「≡」→「添加到桌面」（按提示允许桌面快捷方式）</li>
+                </ol>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowInstallGuide(false)}
+              className="mt-4 w-full rounded-full border border-white/15 bg-white/[0.06] py-2.5 text-xs font-medium tracking-widest text-white active:scale-95"
+            >
+              知道了
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 历史版本更新记录与开源致谢抽屉（极简纯黑白毛玻璃） */}
       {showHistory && (

@@ -2,10 +2,21 @@
  * 应用版本号与更新公告配置（每次 Git 迭代同步更新）
  */
 
-export const APP_VERSION = 'v2.1.1'
+export const APP_VERSION = 'v2.1.2'
 export const LAST_SEEN_VERSION_KEY = 'ai_photo_coach_last_seen_version_v1'
 
 export const CHANGELOG = [
+  {
+    version: 'v2.1.2',
+    date: '2026-12-31',
+    title: '新增「安装到手机桌面」全屏原生体验指引',
+    highlights: [
+      '启动页底部新增极简「安装到桌面」指引入口（安卓 Chrome/Edge 支持一键唤起原生安装）',
+      'iPhone 安装方法：用 Safari 打开 → 点底部分享图标（方框向上箭头）→ 下滑点「添加到主屏幕」→ 点「添加」',
+      '安卓 / 华为 / vivo 安装方法：用系统浏览器或 Chrome 打开 → 点右上角/底部菜单 → 选「添加到主屏幕 / 安装应用」',
+      '安装后从手机桌面点纯黑「镜语」图标启动，即享全屏无地址栏原生相机体验',
+    ],
+  },
   {
     version: 'v2.1.1',
     date: '2026-12-30',

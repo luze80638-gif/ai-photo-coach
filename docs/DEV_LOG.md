@@ -47,4 +47,7 @@
   - 极简底部参数水印：在 `photoCapture.js` 支持可选白边底部参数水印（印上「镜语」斜体签名、焦段、滤镜名、日期与分辨率），同时保持无损原始底片干净无水印。
   - 长按 `AE/AF 锁定`：在 `useCameraFocus.js` 与 `CameraViewfinder.jsx` 实现长按 0.55s 锁定对焦与曝光、顶部黄色徽章提示及轻点解锁。
 - **v2.1.0：哈苏极简纯黑白 UI 视觉重构（方案 3）**（`14560e7`）：全面采用纯粹单色极简美学（`#050507` + `#ffffff` + 极细玻璃边），重构 `LaunchScreen.jsx` 为大留白摄影展海报风格；大幅简化 `CameraViewfinder.jsx` 顶栏为单行呼吸布局并将二级工具收敛进右上角 `⋯` 折叠毛玻璃抽屉；在 `ZoomControl.jsx` 两侧对称挂载极简「姿势 / 滤镜」触点；同步统一 `FilterPickerBar.jsx`、`FilterStudioSheet.jsx`、`PosePickerBar.jsx`、`SettingsModal.jsx` 与 `ComparisonModal.jsx` 为纯净单色视觉语言。
-- **v2.1.1：「镜语」细节封口（PWA 桌面图标 + 拍后水印导出 + 快门音效与蓝牙自拍杆遥控）**（本次迭代）：生成 `public/icons/` 纯黑底斜体「镜语」专属桌面图标并接入 `manifest.webmanifest` 与 `index.html`；在 `photoCapture.js` 导出 `applyWatermarkToDataUrl` 使 `ComparisonModal.jsx` 拍后换滤镜也支持带水印导出；在 `speech.js` 合成轻脆机械快门声 `playShutterSound()` 并在设置中支持一键开关；在 `CameraViewfinder.jsx` 接入蓝牙自拍杆/键盘遥控拍照。
+- **v2.1.1：「镜语」细节封口（PWA 桌面图标 + 拍后水印导出 + 快门音效与蓝牙自拍杆遥控）**（`79b4ee4`）：生成 `public/icons/` 纯黑底斜体「镜语」专属桌面图标并接入 `manifest.webmanifest` 与 `index.html`；在 `photoCapture.js` 导出 `applyWatermarkToDataUrl` 使 `ComparisonModal.jsx` 拍后换滤镜也支持带水印导出；在 `speech.js` 合成轻脆机械快门声 `playShutterSound()` 并在设置中支持一键开关；在 `CameraViewfinder.jsx` 接入蓝牙自拍杆/键盘遥控拍照。
+
+## 2026-12-31：桌面安装引导完善
+- **v2.1.2：新增「安装到手机桌面」指引弹窗与公告教程**（本次迭代）：在 `changelog.js` 公告中写入 iPhone Safari 与安卓/华为/vivo 2 步桌面安装方法；在 `LaunchScreen.jsx` 底部新增极简「安装到桌面」入口（已从主屏幕独立启动时自动隐藏；安卓 Chrome/Edge 捕获 `beforeinstallprompt` 支持一键原生安装）；在 `ROADMAP_AND_RULES.md` 固化第 6 条「面向普通用户的零门槛引导原则」。

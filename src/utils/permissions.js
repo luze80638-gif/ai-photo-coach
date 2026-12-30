@@ -13,12 +13,31 @@ function isIOSDevice() {
   )
 }
 
+function isDomesticOemBrowser() {
+  if (typeof navigator === 'undefined') return false
+  return /VivoBrowser|HeyTapBrowser|OPPO|MiuiBrowser|UCBrowser|Quark|baiduboxapp/i.test(
+    navigator.userAgent || '',
+  )
+}
+
+function stopStreamTracks(stream) {
+  if (!stream) return false
+  const tracks = stream.getTracks?.() || []
+  const hadLive = tracks.some((t) => t.readyState === 'live')
+  tracks.forEach((track) => track.stop())
+  return hadLive
+}
+
+function waitMs(ms) {
+  return new Promise((resolve) => window.setTimeout(resolve, ms))
+}
+
 /**
- * 安卓/鸿蒙尝试进入全屏并原生锁死竖屏；iOS Safari 静默忽略并由横屏遮罩兜底
+ * 安卓/鸿蒙尝试锁死竖屏；跳过部分国产自带浏览器（如 vivo 浏览器）的抢全屏调用，避免与相机渲染层冲突导致黑屏
  */
-function tryFullscreenAndLockPortrait() {
+function tryLockPortraitSafely() {
   try {
-    if (typeof document !== 'undefined' && !isIOSDevice()) {
+    if (typeof document !== 'undefined' && !isIOSDevice() && !isDomesticOemBrowser()) {
       const rootEl = document.documentElement
       const requestFs =
         rootEl.requestFullscreen ||
@@ -291,8 +310,9 @@ export async function switchCameraByDeviceId(currentStream, deviceId) {
     throw new Error('当前环境不支持切换摄像头')
   }
 
-  if (currentStream) {
-    currentStream.getTracks().forEach((track) => track.stop())
+  if (stopStreamTracks(currentStream)) {
+    // 给安卓 Camera2 HAL 40ms 释放硬件会话，降低切镜头黑屏或占用报错概率
+    await waitMs(40)
   }
 
   try {
@@ -336,8 +356,8 @@ export async function requestCameraByFacing(currentStream, targetFacing = 'envir
     throw new Error('当前环境不支持切换前后置摄像头')
   }
 
-  if (currentStream) {
-    currentStream.getTracks().forEach((track) => track.stop())
+  if (stopStreamTracks(currentStream)) {
+    await waitMs(40)
   }
 
   const facing = targetFacing === 'user' ? 'user' : 'environment'
@@ -432,18 +452,61 @@ export async function reacquireCameraStream(
 }
 
 /**
- * 在用户点击启动按钮时一次性请求并解锁：陀螺仪、语音/音频引擎、竖屏全屏与后置摄像头
+ * 最高兼容性降级拉流（专治 vivo / 部分国产安卓浏览器对 1080p 流无画面黑屏）
+ * 去除所有分辨率约束，先等待硬件彻底释放后以最简参数重新打开摄像头
+ */
+export async function requestCompatibleCamera(
+  currentStream,
+  targetFacing = 'environment',
+) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw new Error('当前环境不支持调用摄像头')
+  }
+
+  if (stopStreamTracks(currentStream)) {
+    await waitMs(120)
+  }
+
+  const facing = targetFacing === 'user' ? 'user' : 'environment'
+  let nextStream = null
+  try {
+    nextStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: facing },
+      audio: false,
+    })
+  } catch {
+    nextStream = await navigator.mediaDevices.getUserMedia({
+      video: true,
+      audio: false,
+    })
+  }
+
+  const cameras = await listAvailableCameras()
+  const activeDeviceId =
+    nextStream.getVideoTracks?.()?.[0]?.getSettings?.()?.deviceId || ''
+
+  return {
+    stream: nextStream,
+    cameras,
+    activeDeviceId,
+    facingMode: facing,
+  }
+}
+
+/**
+ * 在用户点击启动按钮时一次性请求并解锁：陀螺仪、语音/音频引擎与后置摄像头，拿流后再安全锁竖屏
  */
 export async function requestStage1Permissions() {
-  // 1. 必须在用户点击手势的同步阶段立即触发 iOS 陀螺仪权限、语音/音频解锁与全屏竖屏锁定
+  // 1. 必须在用户点击手势的同步阶段立即触发 iOS 陀螺仪权限与语音/音频解锁
   unlockAudioAndSpeech()
-  tryFullscreenAndLockPortrait()
   const gyroPromise = requestGyroscopePermission()
 
   const gyroPermission = await gyroPromise
 
-  // 2. 申请后置摄像头权限
+  // 2. 先申请后置摄像头权限（避免部分 vivo/国产浏览器在权限弹窗前抢全屏导致视频层黑屏）
   const stream = await requestRearCamera()
+  tryLockPortraitSafely()
+
   const cameras = await listAvailableCameras()
   const activeDeviceId =
     stream.getVideoTracks?.()?.[0]?.getSettings?.()?.deviceId ||

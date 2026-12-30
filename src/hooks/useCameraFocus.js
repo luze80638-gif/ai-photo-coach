@@ -80,6 +80,7 @@ export function useCameraFocus({
   const digitalZoomRef = useRef(digitalZoom)
   const hideTimerRef = useRef(null)
   const resumeContinuousTimerRef = useRef(null)
+  const initFocusTimerRef = useRef(null)
   const unsupportedNotifiedRef = useRef(false)
 
   capsRef.current = focusCapabilities
@@ -94,9 +95,13 @@ export function useCameraFocus({
       window.clearTimeout(resumeContinuousTimerRef.current)
       resumeContinuousTimerRef.current = null
     }
+    if (initFocusTimerRef.current) {
+      window.clearTimeout(initFocusTimerRef.current)
+      initFocusTimerRef.current = null
+    }
   }, [])
 
-  // 镜头打开或切换时：探测对焦能力并主动开启连续自动对焦（AF-C）
+  // 镜头打开或切换时：探测对焦能力；仅当底层未默认开启连续对焦时，待首帧稳定 500ms 后再安全下发（防止 vivo 等安卓开流并发改约束导致黑屏）
   useEffect(() => {
     clearTimers()
     setFocusIndicator(null)
@@ -121,6 +126,8 @@ export function useCameraFocus({
 
     try {
       const caps = track.getCapabilities() || {}
+      const settings =
+        typeof track.getSettings === 'function' ? track.getSettings() || {} : {}
       const focusModes = Array.isArray(caps.focusMode) ? caps.focusMode : []
       const exposureModes = Array.isArray(caps.exposureMode) ? caps.exposureMode : []
 
@@ -132,16 +139,32 @@ export function useCameraFocus({
       }
       setFocusCapabilities(nextCaps)
 
-      // 主动激活硬件连续自动对焦与连续测光
+      // 绝大多数安卓机型默认已是 continuous；仅当明确不是 continuous 时再延后下发，避免开流瞬间重置相机 HAL 导致黑屏
       const initAdvanced = {}
-      if (nextCaps.supportsContinuous) {
+      if (
+        nextCaps.supportsContinuous &&
+        settings.focusMode &&
+        settings.focusMode !== 'continuous'
+      ) {
         initAdvanced.focusMode = 'continuous'
       }
-      if (nextCaps.supportsContinuousExposure) {
+      if (
+        nextCaps.supportsContinuousExposure &&
+        settings.exposureMode &&
+        settings.exposureMode !== 'continuous'
+      ) {
         initAdvanced.exposureMode = 'continuous'
       }
-      if (Object.keys(initAdvanced).length > 0 && typeof track.applyConstraints === 'function') {
-        track.applyConstraints({ advanced: [initAdvanced] }).catch(() => {})
+      if (
+        Object.keys(initAdvanced).length > 0 &&
+        typeof track.applyConstraints === 'function'
+      ) {
+        initFocusTimerRef.current = window.setTimeout(() => {
+          initFocusTimerRef.current = null
+          if (track.readyState === 'live') {
+            track.applyConstraints({ advanced: [initAdvanced] }).catch(() => {})
+          }
+        }, 500)
       }
     } catch {
       setFocusCapabilities(nextCaps)

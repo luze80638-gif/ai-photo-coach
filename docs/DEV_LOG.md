@@ -25,4 +25,7 @@
 - **v1.6.0：半透明人像 Pose 摆姿线框模板**（`1d578a4`）：新增 `poseTemplates.js`、`PoseTemplateOverlay.jsx` 与 `PosePickerBar.jsx`，内置 6 款人像摆姿矢量轮廓（全身显腿长/街拍回眸/半身日常/咖啡馆坐姿/氛围特写/双人合照），自动收拢贴合 `全屏 / 3:4 / 1:1` 画幅框、支持一键左右镜像翻转且绝不拍入成片；并与 GLM 端云协同联动，使 AI 导演顺着目标模板做针对性指导。
 - **v1.6.1：修复离开浏览器/锁屏后台语音播报与回前台黑屏**（`d6f8b86` + `6af2eda`）：监听 `visibilitychange`、`pagehide`、`pageshow` 与 `focus`，切后台瞬间掐断 `speechSynthesis` 与倒计时并暂停端侧推理和自动诊断；切回前台自动检测视频轨是否被系统终止/静音并无缝重新拉起摄像头（极端场景提供一键恢复预览兜底）。
 - **v1.7.0：前置自拍摄像头一键翻转 + 环境感知与多轮连贯 AI 导演**（`19ac6a4`）：在 `permissions.js` 与 `App.jsx` 新增 `requestCameraByFacing` 与独立前后置翻转按钮，前置模式下自动水平镜像预览/成片/抽帧、关闭后置俯拍与切脚预警且不抢切后置镜头；重构 `glmClient.js` 导演 Prompt 引导观察人物周围道具/光线/背景进行灵动构图，并传入最近 2 轮历史建议实现多轮连贯不复读。
-- **v1.8.0：实时人像滤镜 + 自定义调色工坊 + 拍后无损换滤镜**（本次迭代）：新增 `filters.js`、`FilterPickerBar.jsx` 与 `FilterStudioSheet.jsx`，内置 7 款人像滤镜（支持 `0%–100%` 强度调节与预览/成片/对比图统一色彩渲染）并支持上半屏实时取景自调 6 项核心色彩参数+叠色/黑白保存至 `localStorage`；升级 `photoCapture.js` 双输出无损原始底片（保留最近 8 张并自动回收 Blob URL 防内存溢出）及双标签 `ComparisonModal.jsx` 支持拍后无损换滤镜、按住对比原图与保存；发给 GLM 的 640px 抽帧严格保持无滤镜原色。
+- **v1.8.0：实时人像滤镜 + 自定义调色工坊 + 拍后无损换滤镜**（`036080c`）：新增 `filters.js`、`FilterPickerBar.jsx` 与 `FilterStudioSheet.jsx`，内置 7 款人像滤镜（支持 `0%–100%` 强度调节与预览/成片/对比图统一色彩渲染）并支持上半屏实时取景自调 6 项核心色彩参数+叠色/黑白保存至 `localStorage`；升级 `photoCapture.js` 双输出无损原始底片（保留最近 8 张并自动回收 Blob URL 防内存溢出）及双标签 `ComparisonModal.jsx` 支持拍后无损换滤镜、按住对比原图与保存；发给 GLM 的 640px 抽帧严格保持无滤镜原色。
+
+## 2026-12-30：vivo/安卓黑屏与切镜头丝滑度专项修复
+- **v1.8.1：修复 vivo/安卓开屏黑屏与自动切镜头黑屏卡顿**（本次迭代）：移除开流第 0 毫秒无意义的 `zoom=1`、`exposureCompensation=0` 与冗余 `focusMode` 并发 `applyConstraints` 轰炸；调整 `requestStage1Permissions` 拿流后再安全锁竖屏（跳过部分国产自带浏览器易冲突的 `requestFullscreen`）；新增 `requestCompatibleCamera` 与 2.5 秒首帧黑屏看门狗（自动降级拉流 + 恢复诊断浮层）；优化多镜头切换（融合多摄走零黑屏原生光学变焦、拿到新流立刻 `setStream`、双帧预绘定格遮罩 + `requestVideoFrameCallback` 真实首帧解码后 `220ms` 淡出）。

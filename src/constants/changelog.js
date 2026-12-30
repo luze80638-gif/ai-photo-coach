@@ -2,10 +2,20 @@
  * 应用版本号与更新公告配置（每次 Git 迭代同步更新）
  */
 
-export const APP_VERSION = 'v1.8.0'
+export const APP_VERSION = 'v1.8.1'
 export const LAST_SEEN_VERSION_KEY = 'ai_photo_coach_last_seen_version_v1'
 
 export const CHANGELOG = [
+  {
+    version: 'v1.8.1',
+    date: '2026-12-30',
+    title: '修复 vivo/安卓打开黑屏 & 优化多镜头丝滑切换',
+    highlights: [
+      '修复 vivo 等国产安卓机型开流瞬间并发下发对焦/曝光/变焦约束导致的“有 UI 但画面全黑”问题，改为按需/首帧稳定后安全下发',
+      '调整全屏与竖屏锁定顺序并避开国产自带浏览器全屏渲染冲突，新增 2.5 秒首帧黑屏看门狗（自动降级兼容清晰度并附一键恢复/切前后置诊断）',
+      '优化自动切镜头黑屏卡顿：融合多摄优先走零黑屏原生变焦；硬切物理镜头时先双帧渲染定格图、新流拿到立刻挂载，等真实首帧解码渲染后再 220ms 柔和淡出',
+    ],
+  },
   {
     version: 'v1.8.0',
     date: '2026-12-29',

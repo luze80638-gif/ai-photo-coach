@@ -7,6 +7,7 @@ import {
   listAvailableCameras,
   reacquireCameraStream,
   requestCameraByFacing,
+  requestCompatibleCamera,
   requestStage1Permissions,
   switchCameraByDeviceId,
 } from './utils/permissions.js'
@@ -68,15 +69,20 @@ export default function App() {
 
       try {
         const nextStream = await switchCameraByDeviceId(streamRef.current, targetDeviceId)
-        const latestCameras = await listAvailableCameras()
-        const finalCameras = latestCameras.length > 0 ? latestCameras : cameras
-        if (latestCameras.length > 0) {
-          setCameras(latestCameras)
-        }
-        const matched = finalCameras.find((c) => c.deviceId === targetDeviceId) || null
+        const matched = cameras.find((c) => c.deviceId === targetDeviceId) || null
+        // 拿到新流后立刻挂载给 <video> 开始首帧解码，不再因等待 enumerateDevices 拉长切换耗时
         setFacingMode(matched?.isFront ? 'user' : 'environment')
         setActiveDeviceId(targetDeviceId)
         setStream(nextStream)
+
+        listAvailableCameras()
+          .then((latestCameras) => {
+            if (latestCameras.length > 0) {
+              setCameras(latestCameras)
+            }
+          })
+          .catch(() => {})
+
         return matched
       } finally {
         switchingRef.current = false
@@ -141,6 +147,29 @@ export default function App() {
     }
   }, [])
 
+  const handleFallbackCompatibleCamera = useCallback(async () => {
+    if (switchingRef.current) return false
+    switchingRef.current = true
+    setIsSwitchingCamera(true)
+
+    try {
+      const result = await requestCompatibleCamera(
+        streamRef.current,
+        facingModeRef.current,
+      )
+      if (result.cameras.length > 0) {
+        setCameras(result.cameras)
+      }
+      setFacingMode(result.facingMode || facingModeRef.current)
+      setActiveDeviceId(result.activeDeviceId)
+      setStream(result.stream)
+      return true
+    } finally {
+      switchingRef.current = false
+      setIsSwitchingCamera(false)
+    }
+  }, [])
+
   return (
     <>
       {!stream ? (
@@ -161,6 +190,7 @@ export default function App() {
           onSwitchToDeviceId={handleSwitchToDeviceId}
           onToggleFrontBackCamera={handleToggleFrontBackCamera}
           onResumeCamera={handleResumeCamera}
+          onFallbackCamera={handleFallbackCompatibleCamera}
         />
       )}
       <PortraitLockOverlay />

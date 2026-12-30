@@ -112,6 +112,7 @@ export default function CameraViewfinder({
   onSwitchToDeviceId,
   onToggleFrontBackCamera,
   onResumeCamera,
+  onFallbackCamera,
 }) {
   const viewfinderRef = useRef(null)
   const videoRef = useRef(null)
@@ -119,6 +120,10 @@ export default function CameraViewfinder({
   const flashTimerRef = useRef(null)
   const toastTimerRef = useRef(null)
   const freezeTimerRef = useRef(null)
+  const freezeFadeTimerRef = useRef(null)
+  const blackScreenTimerRef = useRef(null)
+  const autoFallbackTriedRef = useRef(false)
+  const onFallbackCameraRef = useRef(onFallbackCamera)
   const countdownIntervalRef = useRef(null)
   const analyzingLockRef = useRef(false)
   const capturingPhotoRef = useRef(false)
@@ -143,11 +148,13 @@ export default function CameraViewfinder({
   const [isFlashing, setIsFlashing] = useState(false)
   const [isDraggingExposure, setIsDraggingExposure] = useState(false)
   const [needsManualResume, setNeedsManualResume] = useState(false)
+  const [blackScreenHint, setBlackScreenHint] = useState(false)
   const [isPageHidden, setIsPageHidden] = useState(
     () => typeof document !== 'undefined' && document.hidden,
   )
   const [toastMessage, setToastMessage] = useState('')
   const [freezeFrameUrl, setFreezeFrameUrl] = useState(null)
+  const [isFreezeFading, setIsFreezeFading] = useState(false)
 
   // Stage 2：大模型配置、语音播报、字幕偏好、构图/水平仪/画幅/定时偏好
   const [apiConfig, setApiConfig] = useState(() => loadApiConfig())
@@ -207,6 +214,7 @@ export default function CameraViewfinder({
   activeFilterRef.current = effectiveFilter
   filterIntensityRef.current = effectiveFilterIntensity
   capturedPhotosRef.current = capturedPhotos
+  onFallbackCameraRef.current = onFallbackCamera
 
   const showToast = useCallback((message) => {
     setToastMessage(message)
@@ -214,6 +222,36 @@ export default function CameraViewfinder({
     toastTimerRef.current = window.setTimeout(() => {
       setToastMessage('')
     }, 2000)
+  }, [])
+
+  const clearFreezeOverlayImmediate = useCallback(() => {
+    if (freezeTimerRef.current) {
+      window.clearTimeout(freezeTimerRef.current)
+      freezeTimerRef.current = null
+    }
+    if (freezeFadeTimerRef.current) {
+      window.clearTimeout(freezeFadeTimerRef.current)
+      freezeFadeTimerRef.current = null
+    }
+    setIsFreezeFading(false)
+    setFreezeFrameUrl(null)
+  }, [])
+
+  const dismissFreezeOverlay = useCallback(() => {
+    if (freezeTimerRef.current) {
+      window.clearTimeout(freezeTimerRef.current)
+      freezeTimerRef.current = null
+    }
+    if (freezeFadeTimerRef.current) {
+      window.clearTimeout(freezeFadeTimerRef.current)
+      freezeFadeTimerRef.current = null
+    }
+    setIsFreezeFading(true)
+    freezeFadeTimerRef.current = window.setTimeout(() => {
+      freezeFadeTimerRef.current = null
+      setFreezeFrameUrl(null)
+      setIsFreezeFading(false)
+    }, 220)
   }, [])
 
   const captureFreezeOverlay = useCallback(() => {
@@ -226,19 +264,36 @@ export default function CameraViewfinder({
       filterDef: activeFilterRef.current,
       filterIntensity: filterIntensityRef.current,
     })
-    if (snap) {
-      setFreezeFrameUrl(snap)
-      if (freezeTimerRef.current) window.clearTimeout(freezeTimerRef.current)
-      freezeTimerRef.current = window.setTimeout(() => {
-        setFreezeFrameUrl(null)
-      }, 950)
+    if (!snap) return Promise.resolve()
+
+    if (freezeFadeTimerRef.current) {
+      window.clearTimeout(freezeFadeTimerRef.current)
+      freezeFadeTimerRef.current = null
     }
-  }, [])
+    if (freezeTimerRef.current) {
+      window.clearTimeout(freezeTimerRef.current)
+    }
+
+    setIsFreezeFading(false)
+    setFreezeFrameUrl(snap)
+    // 安全兜底延长至 3.5 秒，避免多摄切流耗时稍长时提前撤遮罩露出黑屏
+    freezeTimerRef.current = window.setTimeout(() => {
+      freezeTimerRef.current = null
+      dismissFreezeOverlay()
+    }, 3500)
+
+    // 先等两帧确保定格遮罩已经画到屏幕上，再去停止旧镜头轨道
+    return new Promise((resolve) => {
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(resolve)
+      })
+    })
+  }, [dismissFreezeOverlay])
 
   const handleAutoLensSwitch = useCallback(
     async (targetDeviceId, targetLens) => {
       if (!onSwitchToDeviceId) return
-      captureFreezeOverlay()
+      await captureFreezeOverlay()
       try {
         const switched = await onSwitchToDeviceId(targetDeviceId)
         if (switched || targetLens) {
@@ -251,10 +306,15 @@ export default function CameraViewfinder({
           showToast(`已自动切换：${label}`)
         }
       } catch {
-        setFreezeFrameUrl(null)
+        clearFreezeOverlayImmediate()
       }
     },
-    [onSwitchToDeviceId, captureFreezeOverlay, showToast],
+    [
+      onSwitchToDeviceId,
+      captureFreezeOverlay,
+      clearFreezeOverlayImmediate,
+      showToast,
+    ],
   )
 
   // 相机混合缩放 + iPhone 刻度盘 + 多焦段自动切物理镜头
@@ -387,58 +447,150 @@ export default function CameraViewfinder({
     }
   }
 
-  // 摄像头流挂载
+  // 摄像头流挂载：确保首帧真实解码渲染后再柔和淡出过渡遮罩 + 2.5 秒黑屏看门狗（专治 vivo 等国产安卓黑屏）
   useEffect(() => {
     const video = videoRef.current
     if (!video || !stream) return
 
-    // 额外显式设置 webkit-playsinline 与 playsInline，防止 iPhone Safari 弹出原生全屏播放器
+    let disposed = false
+    let revealed = false
+    let vfcId = null
+    let raf1 = null
+    let raf2 = null
+    let retryPlayTimer = null
+
+    // 显式设置 iOS Safari 与国产安卓（vivo/X5/夸克）内联播放属性，避免劫持或黑屏
     video.playsInline = true
+    video.muted = true
     video.setAttribute('playsinline', 'true')
     video.setAttribute('webkit-playsinline', 'true')
-    video.muted = true
+    video.setAttribute('x5-playsinline', 'true')
+    video.setAttribute('x5-video-player-type', 'h5')
+    video.setAttribute('x5-video-player-fullscreen', 'false')
+    video.setAttribute('x-webkit-airplay', 'deny')
     video.srcObject = stream
 
     const videoTrack = stream.getVideoTracks?.()?.[0]
     trackEndedRef.current = !videoTrack || videoTrack.readyState !== 'live'
     setNeedsManualResume(false)
+    setBlackScreenHint(false)
 
     const handleTrackEnded = () => {
       trackEndedRef.current = true
     }
     videoTrack?.addEventListener?.('ended', handleTrackEnded)
 
-    const handleReady = () => {
+    const markRealFramePainted = () => {
+      if (disposed || revealed) return
+      if (!video.videoWidth || !video.videoHeight || video.readyState < 2) return
+      revealed = true
+      if (blackScreenTimerRef.current) {
+        window.clearTimeout(blackScreenTimerRef.current)
+        blackScreenTimerRef.current = null
+      }
       setIsVideoReady(true)
       setNeedsManualResume(false)
-      video.play().catch(() => {})
-      if (freezeTimerRef.current) {
-        window.clearTimeout(freezeTimerRef.current)
-        freezeTimerRef.current = null
+      setBlackScreenHint(false)
+      dismissFreezeOverlay()
+    }
+
+    const scheduleRevealAfterPaint = () => {
+      if (disposed || revealed) return
+      if (typeof video.requestVideoFrameCallback === 'function') {
+        if (vfcId == null) {
+          vfcId = video.requestVideoFrameCallback(() => {
+            vfcId = null
+            if (!disposed) {
+              markRealFramePainted()
+            }
+          })
+        }
+        return
       }
-      // 等新镜头稳定渲染一帧后再撤掉定格过渡层，避免黑屏闪烁
-      window.setTimeout(() => {
-        setFreezeFrameUrl(null)
-      }, 90)
+      if (video.videoWidth > 0 && video.readyState >= 2) {
+        raf1 = window.requestAnimationFrame(() => {
+          raf2 = window.requestAnimationFrame(() => {
+            markRealFramePainted()
+          })
+        })
+      }
     }
 
-    if (video.readyState >= 1) {
-      handleReady()
+    const handleStreamEvent = () => {
+      if (disposed) return
+      video.play().catch(() => {})
+      if (video.videoWidth > 0 && video.readyState >= 2) {
+        scheduleRevealAfterPaint()
+      }
     }
 
-    video.addEventListener('loadedmetadata', handleReady)
-    video.addEventListener('loadeddata', handleReady)
-    video.addEventListener('canplay', handleReady)
+    video.addEventListener('loadeddata', handleStreamEvent)
+    video.addEventListener('canplay', handleStreamEvent)
+    video.addEventListener('playing', handleStreamEvent)
     video.play().catch(() => {})
 
-    return () => {
-      videoTrack?.removeEventListener?.('ended', handleTrackEnded)
-      video.removeEventListener('loadedmetadata', handleReady)
-      video.removeEventListener('loadeddata', handleReady)
-      video.removeEventListener('canplay', handleReady)
-      video.srcObject = null
+    if (video.readyState >= 2 && video.videoWidth > 0) {
+      scheduleRevealAfterPaint()
+    } else if (typeof video.requestVideoFrameCallback === 'function') {
+      scheduleRevealAfterPaint()
     }
-  }, [stream])
+
+    // 2.5 秒首帧黑屏看门狗：若 vivo / 部分安卓机型开流后一直无有效画面，自动降级兼容模式或弹出诊断恢复卡片
+    if (blackScreenTimerRef.current) {
+      window.clearTimeout(blackScreenTimerRef.current)
+    }
+    blackScreenTimerRef.current = window.setTimeout(() => {
+      blackScreenTimerRef.current = null
+      if (disposed || revealed || document.hidden) return
+
+      video.play().catch(() => {})
+      retryPlayTimer = window.setTimeout(() => {
+        retryPlayTimer = null
+        if (disposed || revealed || document.hidden) return
+        if (video.videoWidth > 0 && video.readyState >= 2 && !video.paused) {
+          markRealFramePainted()
+          return
+        }
+
+        if (!autoFallbackTriedRef.current && onFallbackCameraRef.current) {
+          autoFallbackTriedRef.current = true
+          showToast('检测到画面无信号，正在切换兼容模式...')
+          onFallbackCameraRef.current().catch(() => {
+            clearFreezeOverlayImmediate()
+            setBlackScreenHint(true)
+          })
+        } else {
+          clearFreezeOverlayImmediate()
+          setBlackScreenHint(true)
+        }
+      }, 450)
+    }, 2500)
+
+    return () => {
+      disposed = true
+      if (blackScreenTimerRef.current) {
+        window.clearTimeout(blackScreenTimerRef.current)
+        blackScreenTimerRef.current = null
+      }
+      if (retryPlayTimer) window.clearTimeout(retryPlayTimer)
+      if (raf1) window.cancelAnimationFrame(raf1)
+      if (raf2) window.cancelAnimationFrame(raf2)
+      if (
+        vfcId != null &&
+        typeof video.cancelVideoFrameCallback === 'function'
+      ) {
+        try {
+          video.cancelVideoFrameCallback(vfcId)
+        } catch {
+          // ignore
+        }
+      }
+      videoTrack?.removeEventListener?.('ended', handleTrackEnded)
+      video.removeEventListener('loadeddata', handleStreamEvent)
+      video.removeEventListener('canplay', handleStreamEvent)
+      video.removeEventListener('playing', handleStreamEvent)
+    }
+  }, [stream, dismissFreezeOverlay, clearFreezeOverlayImmediate, showToast])
 
   // Stage 3：进入拍摄后自动锁定第一帧“调整前”初始画面（等待 650ms 让相机自动曝光稳定）
   useEffect(() => {
@@ -472,11 +624,16 @@ export default function CameraViewfinder({
       if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current)
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
       if (freezeTimerRef.current) window.clearTimeout(freezeTimerRef.current)
+      if (freezeFadeTimerRef.current) window.clearTimeout(freezeFadeTimerRef.current)
+      if (blackScreenTimerRef.current) window.clearTimeout(blackScreenTimerRef.current)
       if (resumeCheckTimerRef.current) {
         window.clearTimeout(resumeCheckTimerRef.current)
       }
       if (countdownIntervalRef.current) {
         window.clearInterval(countdownIntervalRef.current)
+      }
+      if (videoRef.current) {
+        videoRef.current.srcObject = null
       }
       capturedPhotosRef.current.forEach((p) => {
         if (p.isObjectUrl && p.rawUrl) {
@@ -976,7 +1133,7 @@ export default function CameraViewfinder({
 
   const handleCameraSwitchClick = async () => {
     if (!onSwitchCamera || isSwitchingCamera) return
-    captureFreezeOverlay()
+    await captureFreezeOverlay()
     try {
       const nextCamera = await onSwitchCamera()
       if (nextCamera) {
@@ -984,14 +1141,16 @@ export default function CameraViewfinder({
         showToast(`已切换：${nextCamera.shortName}`)
       }
     } catch (err) {
-      setFreezeFrameUrl(null)
+      clearFreezeOverlayImmediate()
       showToast(err?.message || '切换镜头失败')
     }
   }
 
   const handleToggleFrontBackClick = async () => {
     if (!onToggleFrontBackCamera || isSwitchingCamera) return
-    captureFreezeOverlay()
+    autoFallbackTriedRef.current = false
+    setBlackScreenHint(false)
+    await captureFreezeOverlay()
     try {
       const nextFacing = await onToggleFrontBackCamera()
       if (nextFacing) {
@@ -1000,7 +1159,7 @@ export default function CameraViewfinder({
         showToast(nextFacing === 'user' ? '已切换：前置自拍镜头' : '已切换：后置主摄')
       }
     } catch (err) {
-      setFreezeFrameUrl(null)
+      clearFreezeOverlayImmediate()
       showToast(err?.message || '切换前后置镜头失败')
     }
   }
@@ -1363,13 +1522,15 @@ export default function CameraViewfinder({
         />
       )}
 
-      {/* 切换物理镜头时的上一帧柔和过渡遮罩（防止切流瞬间黑屏闪烁） */}
+      {/* 切换物理镜头时的上一帧柔和过渡遮罩（新镜头首帧真实渲染后再 220ms 淡出，消除黑屏闪烁） */}
       {freezeFrameUrl && (
         <img
           src={freezeFrameUrl}
           alt=""
           aria-hidden="true"
-          className="pointer-events-none fixed inset-0 z-[5] h-full w-full object-cover blur-[2px] transition-opacity duration-150"
+          className={`pointer-events-none fixed inset-0 z-[5] h-full w-full object-cover blur-[2px] transition-opacity duration-200 ${
+            isFreezeFading ? 'opacity-0' : 'opacity-100'
+          }`}
         />
       )}
 
@@ -1873,19 +2034,62 @@ export default function CameraViewfinder({
         aspectMode={aspectMode}
       />
 
-      {/* 切回前台若系统限制自动重连，提供一键恢复预览兜底按钮 */}
-      {needsManualResume && (
-        <div className="fixed inset-0 z-[28] flex flex-col items-center justify-center bg-black/75 px-6 text-center backdrop-blur-sm">
-          <p className="mb-3 text-sm font-medium text-zinc-200">
-            相机在切出浏览器后已由系统暂停
+      {/* 切回前台若系统限制自动重连，或 vivo/国产浏览器首帧黑屏时，提供一键恢复与诊断卡片 */}
+      {(needsManualResume || blackScreenHint) && (
+        <div className="fixed inset-0 z-[28] flex flex-col items-center justify-center bg-black/80 px-6 text-center backdrop-blur-sm">
+          <p className="mb-2 text-sm font-semibold text-white">
+            {blackScreenHint
+              ? '未能获取到相机预览画面'
+              : '相机在切出浏览器后已由系统暂停'}
           </p>
-          <button
-            type="button"
-            onClick={attemptCameraResume}
-            className="rounded-full bg-white px-6 py-3 text-sm font-semibold text-zinc-950 shadow-lg active:scale-95"
-          >
-            点击恢复相机画面
-          </button>
+          {blackScreenHint && (
+            <p className="mb-4 max-w-xs text-xs leading-relaxed text-zinc-300">
+              部分 vivo / 国产自带浏览器可能拦截视频播放或限制高分辨率流。可先点下方按钮重试，或改用系统 Chrome / Edge 打开并确认相机权限已放行。
+            </p>
+          )}
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={async () => {
+                setBlackScreenHint(false)
+                autoFallbackTriedRef.current = false
+                const video = videoRef.current
+                try {
+                  if (video && video.srcObject) {
+                    await video.play()
+                    if (video.videoWidth > 0 && video.readyState >= 2) {
+                      setIsVideoReady(true)
+                      setNeedsManualResume(false)
+                      return
+                    }
+                  }
+                } catch {
+                  // fall through to stream reacquire
+                }
+                if (onFallbackCameraRef.current) {
+                  try {
+                    await onFallbackCameraRef.current()
+                    return
+                  } catch {
+                    // fall through
+                  }
+                }
+                attemptCameraResume()
+              }}
+              className="rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-zinc-950 shadow-lg active:scale-95"
+            >
+              点击恢复画面
+            </button>
+            {blackScreenHint && (
+              <button
+                type="button"
+                onClick={handleToggleFrontBackClick}
+                className="rounded-full border border-white/25 bg-white/10 px-4 py-2.5 text-sm font-medium text-white active:scale-95"
+              >
+                切换前置 / 后置试试
+              </button>
+            )}
+          </div>
         </div>
       )}
 

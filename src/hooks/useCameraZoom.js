@@ -49,6 +49,7 @@ export function useCameraZoom({
   const pinchStartZoomRef = useRef(1)
   const applyingRef = useRef(false)
   const pendingHwZoomRef = useRef(null)
+  const lastAppliedHwZoomRef = useRef(1)
   const lensSwitchTimerRef = useRef(null)
   const wasInteractingRef = useRef(false)
   const onRequestLensSwitchRef = useRef(onRequestLensSwitch)
@@ -81,6 +82,7 @@ export function useCameraZoom({
 
   // 检测当前视频轨是否支持原生硬件 zoom（自动切镜头时保留当前 zoom 不重置）
   useEffect(() => {
+    lastAppliedHwZoomRef.current = 1
     const track = stream?.getVideoTracks?.()?.[0]
     if (!track || typeof track.getCapabilities !== 'function') {
       setHwRange(null)
@@ -89,6 +91,11 @@ export function useCameraZoom({
 
     try {
       const caps = track.getCapabilities()
+      const settings =
+        typeof track.getSettings === 'function' ? track.getSettings() || {} : {}
+      if (typeof settings.zoom === 'number' && Number.isFinite(settings.zoom)) {
+        lastAppliedHwZoomRef.current = settings.zoom
+      }
       if (
         caps &&
         typeof caps.zoom === 'object' &&
@@ -116,18 +123,32 @@ export function useCameraZoom({
   const maxZoom = hwRange ? Math.max(5, Math.min(10, hwRange.max)) : 5
 
   // 按目标倍率选择最合适的物理后置镜头
+  // 若当前摄像头本身是融合多摄（或原生硬件变焦已覆盖目标焦段，如 0.5x~5x），优先走系统零黑屏原生光学变焦，不再硬切流
   const resolveTargetLens = useCallback(
     (targetZoom) => {
       if (isFrontActive || !rearLensMap.main) return null
-      if (targetZoom < 0.9 && rearLensMap.ultraWide) {
-        return rearLensMap.ultraWide
+      const isFusedVirtualCamera =
+        activeCamera?.lensRole === 'virtualMulti' ||
+        Boolean(hwRange && activeBaseZoom === 1 && hwRange.min <= 0.6 && hwRange.max >= 3)
+
+      if (isFusedVirtualCamera) {
+        return null
+      }
+
+      if (targetZoom < 0.9) {
+        if (hwRange && activeBaseZoom === 1 && hwRange.min <= 0.6) {
+          return null
+        }
+        if (rearLensMap.ultraWide) {
+          return rearLensMap.ultraWide
+        }
       }
       if (targetZoom >= 2.8 && rearLensMap.telephoto) {
         return rearLensMap.telephoto
       }
       return rearLensMap.main
     },
-    [isFrontActive, rearLensMap],
+    [isFrontActive, rearLensMap, activeCamera, hwRange, activeBaseZoom],
   )
 
   const clearLensSwitchTimer = useCallback(() => {
@@ -236,6 +257,7 @@ export function useCameraZoom({
         await track.applyConstraints({
           advanced: [{ zoom: targetHwZoom }],
         })
+        lastAppliedHwZoomRef.current = targetHwZoom
       } catch {
         setHwRange(null)
       } finally {
@@ -252,8 +274,12 @@ export function useCameraZoom({
     [stream],
   )
 
+  // 仅当目标硬件倍率与当前镜头实际倍率有变化时才下发约束，杜绝开机瞬间无意义的 zoom=1 下发导致 vivo/安卓黑屏
   useEffect(() => {
-    if (hardwareZoom != null) {
+    if (
+      hardwareZoom != null &&
+      Math.abs(hardwareZoom - lastAppliedHwZoomRef.current) >= 0.05
+    ) {
       applyHardwareZoom(hardwareZoom)
     }
   }, [hardwareZoom, applyHardwareZoom])

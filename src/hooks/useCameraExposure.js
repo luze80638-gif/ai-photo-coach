@@ -24,9 +24,11 @@ export function useCameraExposure({ stream }) {
 
   const applyingRef = useRef(false)
   const pendingHwValRef = useRef(null)
+  const hasUserAdjustedRef = useRef(false)
 
-  // 镜头打开或切换时探测硬件 exposureCompensation 能力并归零曝光
+  // 镜头打开或切换时探测硬件 exposureCompensation 能力并归零曝光（不主动向新流下发 0 EV 约束，避免 vivo 等安卓底层卡死黑屏）
   useEffect(() => {
+    hasUserAdjustedRef.current = false
     setExposureBiasState(0)
 
     const track = stream?.getVideoTracks?.()?.[0]
@@ -107,12 +109,13 @@ export function useCameraExposure({ stream }) {
   )
 
   useEffect(() => {
-    if (hardwareValue != null) {
+    if (hasUserAdjustedRef.current && hardwareValue != null) {
       applyHardwareExposure(hardwareValue)
     }
   }, [hardwareValue, applyHardwareExposure])
 
   const setExposureBias = useCallback((nextBias) => {
+    hasUserAdjustedRef.current = true
     setExposureBiasState(roundBias(clamp(nextBias, MIN_BIAS, MAX_BIAS)))
   }, [])
 

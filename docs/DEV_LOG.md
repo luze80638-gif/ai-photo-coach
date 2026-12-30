@@ -40,9 +40,10 @@
     - `imgly/background-removal-js`（纯浏览器端侧人像分割工程架构参考）
     - `slaycamera/composition-guides`、`leisure-cat/ai-photo-poses`、`jellydn/ai-photo-coach`（移动人像构图与摆姿引导 UI 参考）
 - **v1.9.1：6 款内置人像摆姿升级为轻颜风精绘单线白描 PNG**（`14cafec`）：彻底替换手写 SVG 贝塞尔轮廓，生成并精细抠出 6 张纯白抗锯齿透明底 `600×800` 高清白描 PNG 放入 `public/poses/`（单张 29–62 KB，配合 `public/_headers` 边缘缓存），重构 `poseTemplates.js`、`PoseTemplateOverlay.jsx` 与 `PosePickerBar.jsx` 支持模块化一键替换与扩充。
-- **v2.0.0：「镜语 · Jingyu」正式定名 & 相机基础完全体**（本次迭代）：
+- **v2.0.0：「镜语 · Jingyu」正式定名 & 相机基础完全体**（`9063f58`）：
   - 品牌升级：正式定名「镜语 · Jingyu」，导出定制斜体行楷签名透明底白字/深色水印双版 PNG 放入 `public/brand/`，全面更新 `index.html`、`manifest.webmanifest`、`LaunchScreen.jsx` 与 `comparisonCollage.js`。
   - 画质三档调节：新增 `cameraPreferences.js`，支持 `超清原画（4K 优先）/ 标准高清（1080p）/ 流畅省电（720p）` 动态切流与导出质量联动，拍照提示显示真实输出像素。
   - 智能补光：新增 `useCameraTorch.js` 支持安卓/鸿蒙后置硬件 LED 补光灯；前置自拍全端支持「关 / 拍照瞬闪补光 / 暖白柔光边框常亮」。
   - 极简底部参数水印：在 `photoCapture.js` 支持可选白边底部参数水印（印上「镜语」斜体签名、焦段、滤镜名、日期与分辨率），同时保持无损原始底片干净无水印。
   - 长按 `AE/AF 锁定`：在 `useCameraFocus.js` 与 `CameraViewfinder.jsx` 实现长按 0.55s 锁定对焦与曝光、顶部黄色徽章提示及轻点解锁。
+- **v2.1.0：哈苏极简纯黑白 UI 视觉重构（方案 3）**（本次迭代）：全面采用纯粹单色极简美学（`#050507` + `#ffffff` + 极细玻璃边），重构 `LaunchScreen.jsx` 为大留白摄影展海报风格；大幅简化 `CameraViewfinder.jsx` 顶栏为单行呼吸布局并将二级工具收敛进右上角 `⋯` 折叠毛玻璃抽屉；在 `ZoomControl.jsx` 两侧对称挂载极简「姿势 / 滤镜」触点；同步统一 `FilterPickerBar.jsx`、`FilterStudioSheet.jsx`、`PosePickerBar.jsx`、`SettingsModal.jsx` 与 `ComparisonModal.jsx` 为纯净单色视觉语言。

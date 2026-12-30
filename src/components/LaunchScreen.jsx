@@ -6,6 +6,12 @@ import {
   markCurrentVersionSeen,
 } from '../constants/changelog.js'
 
+/**
+ * 「镜语 · Jingyu」哈苏极简黑白启动页（v2.1.0）
+ * - 纯粹暗夜单色美学（#050507 + #fafafa），大面积呼吸留白托起斜体行楷签名艺术字
+ * - 去掉厚重公告卡片，更新日志与开源致谢收敛为底部一行克制细字，点击展开毛玻璃抽屉
+ */
+
 export default function LaunchScreen({ isStarting, errorMessage, onStart }) {
   const [isUnseen, setIsUnseen] = useState(() => hasUnseenUpdate())
   const [showHistory, setShowHistory] = useState(false)
@@ -25,140 +31,132 @@ export default function LaunchScreen({ isStarting, errorMessage, onStart }) {
   }
 
   return (
-    <main className="relative flex h-[100dvh] w-screen flex-col items-center justify-between overflow-hidden bg-zinc-950 px-5 py-6 text-white select-none">
-      {/* 背景柔和光晕 */}
+    <main className="relative flex h-[100dvh] w-screen flex-col items-center justify-between overflow-hidden bg-[#050507] px-7 py-7 text-[#fafafa] select-none">
+      {/* 极克制单色中心微光 */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.08)_0%,rgba(9,9,11,0)_62%)]"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_42%,rgba(255,255,255,0.06)_0%,rgba(5,5,7,0)_60%)]"
       />
 
-      {/* 顶部版本号徽章 */}
-      <div
+      {/* 顶部极简单行：左品牌拼音 / 右版本号 */}
+      <header
         className="relative z-10 flex w-full max-w-sm items-center justify-between"
-        style={{ paddingTop: 'max(4px, env(safe-area-inset-top))' }}
+        style={{ paddingTop: 'max(6px, env(safe-area-inset-top))' }}
       >
-        <span className="inline-flex items-center rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[11px] tracking-widest text-white/75">
-          JINGYU · AI LENS DIRECTOR
+        <span className="text-[11px] font-light tracking-[0.28em] text-white/55">
+          JINGYU
         </span>
         <button
           type="button"
           onClick={handleOpenHistory}
-          className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium tabular-nums text-zinc-200 transition active:scale-95"
+          className="inline-flex items-center gap-1.5 py-1 text-xs font-light tabular-nums tracking-wider text-white/65 transition hover:text-white active:opacity-70"
         >
           <span>{APP_VERSION}</span>
           {isUnseen && (
-            <span className="rounded-full bg-emerald-400 px-1.5 py-[1px] text-[9px] font-bold text-zinc-950">
-              NEW
-            </span>
+            <span
+              aria-label="有新版本更新"
+              className="h-1.5 w-1.5 rounded-full bg-white"
+            />
           )}
         </button>
-      </div>
+      </header>
 
-      {/* 中央主标题（「镜语 · Jingyu」斜体艺术字）与启动按钮 */}
-      <div className="relative z-10 flex w-full max-w-sm flex-col items-center text-center">
-        <div className="mb-6 flex flex-col items-center">
-          <img
-            src="/brand/jingyu-wordmark-light.png"
-            alt="镜语 Jingyu"
-            draggable={false}
-            className="h-24 w-auto object-contain drop-shadow-[0_4px_24px_rgba(255,255,255,0.2)]"
-          />
-          <h1 className="sr-only">镜语 · AI 实时人像摄影导演</h1>
-          <p className="mt-1.5 text-sm font-medium tracking-wide text-zinc-200">
-            AI 实时人像摄影导演
-          </p>
-          <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
-            点击下方按钮授权摄像头与陀螺仪，开启实时构图与语音指挥
-          </p>
-        </div>
+      {/* 中央美术馆留白主视觉：斜体行楷「镜语」艺术字 + 极简启动键 */}
+      <section className="relative z-10 my-auto flex w-full max-w-sm flex-col items-center text-center">
+        <img
+          src="/brand/jingyu-wordmark-light.png"
+          alt="镜语 Jingyu"
+          draggable={false}
+          className="h-28 w-auto object-contain drop-shadow-[0_6px_28px_rgba(255,255,255,0.16)]"
+        />
+        <h1 className="sr-only">镜语 · AI 实时人像摄影导演</h1>
+
+        <span
+          aria-hidden="true"
+          className="my-5 block h-px w-10 bg-white/25"
+        />
+
+        <p className="text-xs font-light tracking-[0.22em] text-white/60">
+          镜头语言 · 实时人像导演
+        </p>
 
         <button
           type="button"
           onClick={handleStartClick}
           disabled={isStarting}
-          className="inline-flex min-w-[220px] items-center justify-center gap-2.5 rounded-full bg-white px-8 py-4 text-base font-semibold text-zinc-950 shadow-[0_0_40px_rgba(255,255,255,0.18)] transition-transform duration-150 hover:bg-zinc-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-70"
+          className="mt-12 inline-flex min-w-[208px] items-center justify-center gap-2.5 rounded-full bg-white px-9 py-3.5 text-sm font-medium tracking-[0.14em] text-[#050507] shadow-[0_0_36px_rgba(255,255,255,0.14)] transition-transform duration-150 hover:bg-zinc-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-65"
         >
           {isStarting ? (
             <>
-              <span className="h-4 w-4 animate-spin rounded-full border-2 border-zinc-900/25 border-t-zinc-900" />
-              <span>正在申请权限...</span>
+              <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-zinc-900/25 border-t-zinc-900" />
+              <span>正在开启</span>
             </>
           ) : (
-            <span>开启镜语导演</span>
+            <>
+              <span>开启取景</span>
+              <span className="text-xs opacity-60">→</span>
+            </>
           )}
         </button>
 
         {errorMessage && (
           <div
             role="alert"
-            className="mt-5 w-full rounded-2xl border border-red-400/30 bg-red-500/10 px-4 py-3 text-left text-xs leading-relaxed text-red-200"
+            className="mt-6 w-full rounded-2xl border border-white/15 bg-white/[0.06] px-4 py-3 text-left text-xs leading-relaxed text-zinc-200 backdrop-blur-md"
           >
             {errorMessage}
           </div>
         )}
-      </div>
+      </section>
 
-      {/* 底部精简更新公告卡片 */}
-      {latestRelease && (
-        <section
-          aria-label="最新更新公告"
-          className="relative z-10 w-full max-w-sm rounded-2xl border border-white/12 bg-white/[0.04] p-3.5 text-left backdrop-blur-md"
-          style={{ marginBottom: 'max(4px, env(safe-area-inset-bottom))' }}
-        >
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <span className="rounded-md bg-sky-400/20 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-sky-300">
-                {latestRelease.version}
-              </span>
-              <span className="truncate text-xs font-semibold text-white">
-                {latestRelease.title}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={handleOpenHistory}
-              className="shrink-0 text-[11px] text-sky-300 underline-offset-2 hover:underline active:opacity-75"
-            >
-              历史版本
-            </button>
-          </div>
+      {/* 底部极简一行细字入口（替代厚重卡片，点开查看完整日志与开源致谢） */}
+      <footer
+        className="relative z-10 flex w-full max-w-sm flex-col items-center"
+        style={{ paddingBottom: 'max(6px, env(safe-area-inset-bottom))' }}
+      >
+        {latestRelease && (
+          <button
+            type="button"
+            onClick={handleOpenHistory}
+            className="inline-flex max-w-full items-center gap-2 text-[11px] font-light tracking-wide text-white/45 transition hover:text-white/85 active:opacity-70"
+          >
+            <span className="truncate">
+              {latestRelease.version} · {latestRelease.title}
+            </span>
+            <span className="shrink-0 text-white/70 underline underline-offset-4">
+              日志
+            </span>
+          </button>
+        )}
+      </footer>
 
-          <ul className="space-y-1 text-[11px] leading-relaxed text-zinc-300">
-            {latestRelease.highlights.slice(0, 3).map((item, idx) => (
-              <li key={idx} className="flex items-start gap-1.5">
-                <span className="mt-[5px] h-1 w-1 shrink-0 rounded-full bg-emerald-400" />
-                <span className="line-clamp-2">{item}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {/* 历史版本更新记录弹窗 */}
+      {/* 历史版本更新记录与开源致谢抽屉（极简纯黑白毛玻璃） */}
       {showHistory && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="历史版本更新日志"
-          className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 px-5 backdrop-blur-md"
+          className="fixed inset-0 z-40 flex items-end justify-center bg-black/80 p-4 backdrop-blur-md sm:items-center"
           onClick={() => setShowHistory(false)}
         >
           <div
-            className="flex max-h-[82dvh] w-full max-w-sm flex-col rounded-3xl border border-white/15 bg-zinc-900/95 p-5 text-white shadow-2xl"
+            className="flex max-h-[82dvh] w-full max-w-sm flex-col rounded-3xl border border-white/12 bg-[#0b0b0e]/95 p-5 text-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mb-3.5 flex items-center justify-between">
+            <div className="mb-4 flex items-center justify-between">
               <div>
-                <h2 className="text-base font-semibold text-white">版本更新公告</h2>
-                <p className="text-[11px] text-zinc-400">
-                  当前运行版本：{APP_VERSION}
+                <h2 className="text-sm font-medium tracking-wide text-white">
+                  版本日志 · 镜语
+                </h2>
+                <p className="mt-0.5 text-[11px] font-light text-zinc-400">
+                  当前版本 {APP_VERSION}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowHistory(false)}
                 aria-label="关闭更新日志"
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-zinc-300 active:scale-90"
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-white/[0.05] text-xs text-zinc-300 active:scale-90"
               >
                 ✕
               </button>
@@ -170,34 +168,34 @@ export default function LaunchScreen({ isStarting, errorMessage, onStart }) {
                   key={release.version}
                   className={`rounded-2xl border p-3.5 ${
                     idx === 0
-                      ? 'border-sky-400/35 bg-sky-500/10'
-                      : 'border-white/10 bg-white/[0.03]'
+                      ? 'border-white/25 bg-white/[0.06]'
+                      : 'border-white/10 bg-white/[0.02]'
                   }`}
                 >
                   <div className="mb-1.5 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
-                      <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-white">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-medium tabular-nums text-white">
                         {release.version}
                       </span>
                       {idx === 0 && (
-                        <span className="rounded-full bg-emerald-400/20 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-300">
-                          当前最新
+                        <span className="rounded-full border border-white/25 px-1.5 py-[1px] text-[9px] tracking-wider text-white/80">
+                          LATEST
                         </span>
                       )}
                     </div>
-                    <span className="text-[10px] tabular-nums text-zinc-400">
+                    <span className="text-[10px] tabular-nums text-zinc-500">
                       {release.date}
                     </span>
                   </div>
 
-                  <p className="mb-1.5 text-xs font-semibold text-zinc-100">
+                  <p className="mb-2 text-xs font-medium text-zinc-100">
                     {release.title}
                   </p>
 
-                  <ul className="space-y-1 text-[11px] leading-relaxed text-zinc-300">
+                  <ul className="space-y-1 text-[11px] font-light leading-relaxed text-zinc-400">
                     {release.highlights.map((line, i) => (
-                      <li key={i} className="flex items-start gap-1.5">
-                        <span className="mt-[6px] h-1 w-1 shrink-0 rounded-full bg-zinc-400" />
+                      <li key={i} className="flex items-start gap-2">
+                        <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-white/40" />
                         <span>{line}</span>
                       </li>
                     ))}
@@ -205,8 +203,8 @@ export default function LaunchScreen({ isStarting, errorMessage, onStart }) {
 
                   {Array.isArray(release.references) && release.references.length > 0 && (
                     <div className="mt-2.5 border-t border-white/10 pt-2">
-                      <p className="mb-1 text-[10px] font-medium text-zinc-400">
-                        参考开源项目与学术资料
+                      <p className="mb-1.5 text-[10px] font-light tracking-wide text-zinc-500">
+                        开源项目与学术致谢
                       </p>
                       <div className="flex flex-wrap gap-1.5">
                         {release.references.map((ref, rIdx) => (
@@ -216,7 +214,7 @@ export default function LaunchScreen({ isStarting, errorMessage, onStart }) {
                             target="_blank"
                             rel="noopener noreferrer"
                             title={ref.note || ref.name}
-                            className="inline-flex items-center rounded-full border border-sky-400/25 bg-sky-500/10 px-2 py-0.5 text-[10px] text-sky-200 hover:bg-sky-500/20"
+                            className="inline-flex items-center rounded-full border border-white/15 bg-white/[0.04] px-2 py-0.5 text-[10px] text-zinc-300 hover:border-white/35 hover:text-white"
                           >
                             {ref.name}
                           </a>
@@ -231,9 +229,9 @@ export default function LaunchScreen({ isStarting, errorMessage, onStart }) {
             <button
               type="button"
               onClick={() => setShowHistory(false)}
-              className="mt-4 w-full rounded-full bg-white py-2.5 text-sm font-semibold text-zinc-950 active:scale-95"
+              className="mt-4 w-full rounded-full bg-white py-2.5 text-xs font-medium tracking-widest text-[#050507] active:scale-95"
             >
-              知道了
+              关闭
             </button>
           </div>
         </div>

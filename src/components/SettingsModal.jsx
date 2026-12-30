@@ -176,12 +176,14 @@ export default function SettingsModal({
               aria-checked={nextWatermarkEnabled}
               onClick={() => setNextWatermarkEnabled((prev) => !prev)}
               className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
-                nextWatermarkEnabled ? 'bg-amber-400' : 'bg-zinc-600'
+                nextWatermarkEnabled ? 'bg-white' : 'bg-zinc-700'
               }`}
             >
               <span
-                className={`block h-5 w-5 translate-y-0.5 rounded-full bg-white shadow transition-transform ${
-                  nextWatermarkEnabled ? 'translate-x-5.5' : 'translate-x-0.5'
+                className={`block h-5 w-5 translate-y-0.5 rounded-full shadow transition-transform ${
+                  nextWatermarkEnabled
+                    ? 'translate-x-5.5 bg-zinc-950'
+                    : 'translate-x-0.5 bg-zinc-300'
                 }`}
               />
             </button>
@@ -230,12 +232,14 @@ export default function SettingsModal({
               aria-checked={nextLevelEnabled}
               onClick={() => setNextLevelEnabled((prev) => !prev)}
               className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
-                nextLevelEnabled ? 'bg-emerald-500' : 'bg-zinc-600'
+                nextLevelEnabled ? 'bg-white' : 'bg-zinc-700'
               }`}
             >
               <span
-                className={`block h-5 w-5 translate-y-0.5 rounded-full bg-white shadow transition-transform ${
-                  nextLevelEnabled ? 'translate-x-5.5' : 'translate-x-0.5'
+                className={`block h-5 w-5 translate-y-0.5 rounded-full shadow transition-transform ${
+                  nextLevelEnabled
+                    ? 'translate-x-5.5 bg-zinc-950'
+                    : 'translate-x-0.5 bg-zinc-300'
                 }`}
               />
             </button>
@@ -257,12 +261,14 @@ export default function SettingsModal({
               aria-checked={nextEdgeVision}
               onClick={() => setNextEdgeVision((prev) => !prev)}
               className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
-                nextEdgeVision ? 'bg-sky-500' : 'bg-zinc-600'
+                nextEdgeVision ? 'bg-white' : 'bg-zinc-700'
               }`}
             >
               <span
-                className={`block h-5 w-5 translate-y-0.5 rounded-full bg-white shadow transition-transform ${
-                  nextEdgeVision ? 'translate-x-5.5' : 'translate-x-0.5'
+                className={`block h-5 w-5 translate-y-0.5 rounded-full shadow transition-transform ${
+                  nextEdgeVision
+                    ? 'translate-x-5.5 bg-zinc-950'
+                    : 'translate-x-0.5 bg-zinc-300'
                 }`}
               />
             </button>
@@ -340,7 +346,7 @@ export default function SettingsModal({
                     onClick={() => setModel(item.id)}
                     className={`rounded-full border px-3 py-1 text-[11px] transition ${
                       active
-                        ? 'border-sky-400 bg-sky-400/20 text-sky-200'
+                        ? 'border-white bg-white text-zinc-950 font-medium'
                         : 'border-white/15 bg-white/5 text-zinc-300'
                     }`}
                   >
@@ -367,7 +373,7 @@ export default function SettingsModal({
               <button
                 type="button"
                 onClick={handleReset}
-                className="text-[11px] text-sky-300 hover:text-sky-200"
+                className="text-[11px] text-zinc-300 underline underline-offset-2 hover:text-white"
               >
                 恢复默认
               </button>

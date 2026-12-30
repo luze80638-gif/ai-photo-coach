@@ -225,7 +225,7 @@ export default function FilterStudioSheet({
             <div key={s.key} className="flex flex-col gap-1">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="text-zinc-300">{s.label}</span>
-                <span className="font-mono text-[10px] tabular-nums text-amber-200">
+                <span className="font-mono text-[10px] tabular-nums text-white/85">
                   {s.format(draft[s.key])}
                 </span>
               </div>
@@ -236,7 +236,7 @@ export default function FilterStudioSheet({
                 step={s.step}
                 value={draft[s.key]}
                 onChange={(e) => updateField(s.key, Number(e.target.value))}
-                className="h-1.5 w-full accent-amber-300"
+                className="h-1 w-full accent-white"
               />
             </div>
           ))}
@@ -254,7 +254,7 @@ export default function FilterStudioSheet({
                 onClick={() => updateField('tintId', t.id)}
                 className={`rounded-full border px-2.5 py-0.5 text-[10px] transition ${
                   active
-                    ? 'border-amber-300 bg-amber-400/20 text-amber-200'
+                    ? 'border-white bg-white text-zinc-950 font-medium'
                     : 'border-white/12 bg-white/5 text-zinc-300'
                 }`}
               >
@@ -285,7 +285,7 @@ export default function FilterStudioSheet({
             value={draft.name}
             onChange={(e) => updateField('name', e.target.value)}
             placeholder={`滤镜名称（默认：我的滤镜 ${nextDefaultIndex}）`}
-            className="min-w-0 flex-1 rounded-full border border-white/15 bg-black/55 px-3.5 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-amber-300"
+            className="min-w-0 flex-1 rounded-full border border-white/15 bg-black/55 px-3.5 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-white/60"
           />
           <button
             type="submit"

@@ -22,20 +22,20 @@ export default function FilterPickerBar({
     <div
       onClick={(e) => e.stopPropagation()}
       onTouchStart={(e) => e.stopPropagation()}
-      className="pointer-events-auto fixed inset-x-0 z-[25] mx-auto flex w-[min(94vw,430px)] flex-col gap-2 rounded-3xl border border-white/15 bg-black/75 p-3 text-white shadow-2xl backdrop-blur-md"
+      className="pointer-events-auto fixed inset-x-0 z-[25] mx-auto flex w-[min(94vw,430px)] flex-col gap-2 rounded-3xl border border-white/12 bg-[#0a0a0d]/85 p-3 text-white shadow-2xl backdrop-blur-xl"
       style={{ bottom: 'calc(max(14px, env(safe-area-inset-bottom)) + 88px)' }}
     >
-      {/* 顶部栏：当前滤镜名 / 强度滑块 / 自建调色按钮 / 完成 */}
+      {/* 顶部栏：当前滤镜名 / 自建调色按钮 / 完成 */}
       <div className="flex items-center justify-between gap-2 px-0.5">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-xs font-semibold text-white">
+          <span className="truncate text-xs font-medium tracking-wide text-white">
             {activeFilter?.name || '原图'}
           </span>
           {activeFilter?.isCustom && (
             <button
               type="button"
               onClick={() => onEditCustomFilter(activeFilter)}
-              className="rounded-full border border-amber-300/40 bg-amber-400/15 px-2 py-0.5 text-[10px] font-medium text-amber-200 active:scale-90"
+              className="rounded-full border border-white/25 bg-white/10 px-2 py-0.5 text-[10px] font-medium text-white active:scale-90"
             >
               微调
             </button>
@@ -46,14 +46,14 @@ export default function FilterPickerBar({
           <button
             type="button"
             onClick={onOpenStudio}
-            className="flex h-7 items-center gap-1 rounded-full border border-sky-400/45 bg-sky-500/20 px-2.5 text-[11px] font-medium text-sky-200 active:scale-90"
+            className="flex h-7 items-center gap-1 rounded-full border border-white/20 bg-white/[0.08] px-2.5 text-[11px] font-medium text-white active:scale-90"
           >
             <span>+ 调色</span>
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="flex h-7 items-center rounded-full bg-white px-2.5 text-[11px] font-semibold text-zinc-950 active:scale-90"
+            className="flex h-7 items-center rounded-full bg-white px-2.5 text-[11px] font-semibold text-[#050507] active:scale-90"
           >
             完成
           </button>
@@ -71,9 +71,9 @@ export default function FilterPickerBar({
             step="5"
             value={Math.round(intensity * 100)}
             onChange={(e) => onChangeIntensity(Number(e.target.value) / 100)}
-            className="h-1.5 flex-1 accent-amber-300"
+            className="h-1 flex-1 accent-white"
           />
-          <span className="w-8 shrink-0 text-right text-[10px] font-semibold tabular-nums text-amber-200">
+          <span className="w-8 shrink-0 text-right text-[10px] font-medium tabular-nums text-white/85">
             {Math.round(intensity * 100)}%
           </span>
         </div>
@@ -92,8 +92,8 @@ export default function FilterPickerBar({
               onClick={() => onSelectFilter(item.id)}
               className={`relative flex w-16 shrink-0 flex-col items-center rounded-2xl border p-1.5 transition active:scale-95 ${
                 isSelected
-                  ? 'border-amber-300 bg-amber-400/20 text-amber-200'
-                  : 'border-white/12 bg-white/5 text-zinc-200'
+                  ? 'border-white bg-white/15 text-white'
+                  : 'border-white/10 bg-white/[0.04] text-zinc-400'
               }`}
             >
               {/* 迷你色感预览球 */}
@@ -121,7 +121,7 @@ export default function FilterPickerBar({
               </span>
 
               {item.isCustom && (
-                <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-sky-400" />
+                <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-white" />
               )}
             </button>
           )

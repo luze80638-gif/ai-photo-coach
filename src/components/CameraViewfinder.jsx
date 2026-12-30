@@ -207,6 +207,7 @@ export default function CameraViewfinder({
   const [poseDisplayMode, setPoseDisplayMode] = useState(() => loadPoseDisplayMode())
   const [isExtractingPose, setIsExtractingPose] = useState(false)
   const [isPosePickerOpen, setIsPosePickerOpen] = useState(false)
+  const [isToolDrawerOpen, setIsToolDrawerOpen] = useState(false)
 
   // v1.8.0：实时人像滤镜 + 自定义调色工坊 + 拍后无损底片相册
   const [customFilters, setCustomFilters] = useState(() => loadCustomFilters())
@@ -481,6 +482,10 @@ export default function CameraViewfinder({
   const handleViewfinderTap = (e) => {
     if (longPressTriggeredRef.current) {
       longPressTriggeredRef.current = false
+      return
+    }
+    if (isToolDrawerOpen) {
+      setIsToolDrawerOpen(false)
       return
     }
     if (isPosePickerOpen) {
@@ -1576,44 +1581,44 @@ export default function CameraViewfinder({
     }, 1000)
   }
 
-  // 四态防抖状态机 + 诊断结果 -> 顶部胶囊文案与双环快门配色
+  // 四态防抖状态机 + 诊断结果 -> 哈苏极简单色状态文案与双环纯白快门反馈
   const statusInfo = (() => {
     if (isAnalyzing || machineState === DIRECTOR_STATES.ANALYZING) {
       return {
-        label: 'AI 导演观察中',
-        dotClass: 'bg-sky-400 animate-ping',
+        label: '观察中',
+        dotClass: 'bg-white animate-ping',
         shutterRingClass:
-          'border-sky-400 bg-sky-400/15 animate-pulse shadow-[0_0_24px_rgba(56,189,248,0.65)]',
+          'border-white/90 bg-white/15 animate-pulse shadow-[0_0_24px_rgba(255,255,255,0.45)]',
       }
     }
 
     const resultRingClass =
       analysisResult?.status === 'ready_to_shoot'
-        ? 'border-emerald-400 bg-emerald-400/15 shadow-[0_0_24px_rgba(52,211,153,0.65)]'
+        ? 'border-white bg-white/15 shadow-[0_0_26px_rgba(255,255,255,0.55)]'
         : analysisResult?.status === 'needs_adjustment'
-          ? 'border-amber-400 bg-amber-400/15 shadow-[0_0_20px_rgba(251,191,36,0.5)]'
-          : 'border-white/95 bg-white/10 shadow-[0_2px_16px_rgba(0,0,0,0.45)]'
+          ? 'border-white/75 bg-white/5 shadow-[0_2px_14px_rgba(0,0,0,0.45)]'
+          : 'border-white/90 bg-white/5 shadow-[0_2px_14px_rgba(0,0,0,0.45)]'
 
     if (isSpeaking) {
       return {
-        label: '语音指挥中',
-        dotClass: 'bg-cyan-400 animate-pulse',
+        label: '指挥中',
+        dotClass: 'bg-white animate-pulse',
         shutterRingClass: resultRingClass,
       }
     }
 
     if (machineState === DIRECTOR_STATES.COOLDOWN) {
       return {
-        label: '调整冷却期',
-        dotClass: 'bg-cyan-300/80',
+        label: '调整中',
+        dotClass: 'bg-white/60',
         shutterRingClass: resultRingClass,
       }
     }
 
     if (!hasApiAuth) {
       return {
-        label: '未配置 API Key',
-        dotClass: 'bg-amber-400',
+        label: '未配 Key',
+        dotClass: 'bg-white/45',
         shutterRingClass: resultRingClass,
       }
     }
@@ -1622,45 +1627,43 @@ export default function CameraViewfinder({
       return {
         label:
           analysisResult?.status === 'ready_to_shoot'
-            ? '构图极佳 · 建议抓拍'
-            : '手动模式 · 点击诊断',
+            ? '构图极佳'
+            : '手动模式',
         dotClass:
           analysisResult?.status === 'ready_to_shoot'
-            ? 'bg-emerald-400'
-            : 'bg-white/75',
+            ? 'bg-white'
+            : 'bg-white/50',
         shutterRingClass: resultRingClass,
       }
     }
 
     if (machineState === DIRECTOR_STATES.STABILIZING) {
       return {
-        label: '画面稳定中...',
-        dotClass: 'bg-sky-300 animate-pulse',
+        label: '稳定中',
+        dotClass: 'bg-white/80 animate-pulse',
         shutterRingClass: resultRingClass,
       }
     }
 
     if (analysisResult?.status === 'ready_to_shoot') {
       return {
-        label: '构图极佳 · 建议抓拍',
-        dotClass: 'bg-emerald-400',
+        label: '构图极佳',
+        dotClass: 'bg-white',
         shutterRingClass: resultRingClass,
       }
     }
 
     return {
-      label: '移动构图中',
-      dotClass: 'bg-white/70',
+      label: '构图中',
+      dotClass: 'bg-white/50',
       shutterRingClass: resultRingClass,
     }
   })()
 
-  const scoreBadgeClass = (() => {
-    if (analysisResult == null) return 'text-white/75'
-    if (analysisResult.score >= 80) return 'text-emerald-300'
-    if (analysisResult.score >= 60) return 'text-amber-300'
-    return 'text-rose-300'
-  })()
+  const scoreBadgeClass =
+    analysisResult != null && analysisResult.score >= 80
+      ? 'text-white'
+      : 'text-white/70'
 
   const latestThumbUrl =
     capturedPhotos[0]?.rawUrl ||
@@ -1776,21 +1779,21 @@ export default function CameraViewfinder({
               top: `${focusIndicator.y}px`,
             }}
           >
-            {/* 黄色对焦主框 */}
+            {/* 光学纯白对焦主框 */}
             <div
-              className={`relative h-[72px] w-[72px] rounded-sm border-[1.8px] transition-opacity duration-300 ${
+              className={`relative h-[72px] w-[72px] rounded-sm border-[1.5px] transition-opacity duration-300 ${
                 focusIndicator.locked
-                  ? 'border-amber-300 shadow-[0_0_12px_rgba(252,211,77,0.45)]'
-                  : 'border-amber-200/90'
+                  ? 'border-white shadow-[0_0_12px_rgba(255,255,255,0.45)]'
+                  : 'border-white/80'
               }`}
             >
-              <span className="absolute left-1/2 top-0 h-2 w-[1.5px] -translate-x-1/2 bg-amber-300" />
-              <span className="absolute bottom-0 left-1/2 h-2 w-[1.5px] -translate-x-1/2 bg-amber-300" />
-              <span className="absolute left-0 top-1/2 h-[1.5px] w-2 -translate-y-1/2 bg-amber-300" />
-              <span className="absolute right-0 top-1/2 h-[1.5px] w-2 -translate-y-1/2 bg-amber-300" />
+              <span className="absolute left-1/2 top-0 h-2 w-[1.5px] -translate-x-1/2 bg-white" />
+              <span className="absolute bottom-0 left-1/2 h-2 w-[1.5px] -translate-x-1/2 bg-white" />
+              <span className="absolute left-0 top-1/2 h-[1.5px] w-2 -translate-y-1/2 bg-white" />
+              <span className="absolute right-0 top-1/2 h-[1.5px] w-2 -translate-y-1/2 bg-white" />
             </div>
 
-            {/* 侧边小太阳曝光滑轨（靠近屏幕右边缘时自动翻到左侧） */}
+            {/* 侧边极简纯白曝光滑轨（靠近屏幕右边缘时自动翻到左侧） */}
             <div
               onPointerDown={handleExposurePointerDown}
               onPointerMove={handleExposurePointerMove}
@@ -1807,14 +1810,14 @@ export default function CameraViewfinder({
               }`}
             >
               {/* 竖向细滑轨 */}
-              <div className="relative h-24 w-[2px] rounded-full bg-amber-300/45">
+              <div className="relative h-24 w-[1.5px] rounded-full bg-white/40">
                 {/* 小太阳图标滑块 */}
                 <div
-                  className="absolute left-1/2 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-amber-300 shadow-[0_0_8px_rgba(252,211,77,0.65)] backdrop-blur-sm"
+                  className="absolute left-1/2 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white shadow-[0_0_8px_rgba(255,255,255,0.45)] backdrop-blur-sm"
                   style={{ top: `${sunTopPct}%` }}
                 >
                   <svg
-                    className="h-4 w-4"
+                    className="h-3.5 w-3.5"
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
@@ -1835,7 +1838,7 @@ export default function CameraViewfinder({
               </div>
 
               {(isDraggingExposure || Math.abs(exposureBias) >= 0.1) && (
-                <span className="mt-1.5 whitespace-nowrap rounded-full bg-black/65 px-1.5 py-[1px] text-[10px] font-semibold tabular-nums text-amber-200">
+                <span className="mt-1.5 whitespace-nowrap rounded-full bg-black/70 px-1.5 py-[1px] text-[10px] font-medium tabular-nums text-white">
                   {exposureBias >= 0 ? `+${exposureBias.toFixed(1)}` : exposureBias.toFixed(1)}
                 </span>
               )}
@@ -1853,105 +1856,57 @@ export default function CameraViewfinder({
         status={analysisResult?.status}
       />
 
-      {/* 顶部 HUD 栏 + 端侧俯拍预警 + 悬浮指令胶囊 */}
+      {/* 顶部哈苏极简 HUD 栏：单行留白 + 按需展开「⋯」工具抽屉，彻底告别两排杂乱药丸 */}
       <header
         className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-col items-center gap-2 px-4"
-        style={{ paddingTop: 'max(12px, env(safe-area-inset-top))' }}
+        style={{ paddingTop: 'max(14px, env(safe-area-inset-top))' }}
       >
-        {/* 顶部三栏：左（语音开关 + 自动/手动） / 中（四态状态胶囊） / 右（审美评分 + 设置） */}
+        {/* 顶栏极简单行：左（状态+评分轻胶囊，点按重播语音） / 右（工具抽屉 ⋯ + 前后置翻转 + 设置） */}
         <div className="flex w-full items-center justify-between gap-2">
-          <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={handleToggleVoice}
-              aria-label={voiceEnabled ? '关闭语音播报' : '开启语音播报'}
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md active:scale-90"
-            >
-              {voiceEnabled ? (
-                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M11 5L6 9H2v6h4l5 4V5z" />
-                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-                </svg>
-              ) : (
-                <svg className="h-4 w-4 text-zinc-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M11 5L6 9H2v6h4l5 4V5z" />
-                  <line x1="23" y1="9" x2="17" y2="15" />
-                  <line x1="17" y1="9" x2="23" y2="15" />
-                </svg>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleToggleAutoMode}
-              aria-label={autoMode ? '切换为手动诊断' : '开启自动防抖诊断'}
-              className={`flex h-9 items-center rounded-full border px-2.5 text-[11px] font-medium backdrop-blur-md active:scale-90 ${
-                autoMode
-                  ? 'border-sky-400/40 bg-sky-500/20 text-sky-200'
-                  : 'border-white/15 bg-black/45 text-zinc-300'
-              }`}
-            >
-              {autoMode ? '自动' : '手动'}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleCycleGridMode}
-              aria-label="切换构图参考线"
-              title={`当前构图线：${GRID_MODES.find((m) => m.id === gridMode)?.label || ''}`}
-              className={`flex h-9 w-9 items-center justify-center rounded-full border backdrop-blur-md active:scale-90 ${
-                gridMode === 'off'
-                  ? 'border-white/15 bg-black/45 text-zinc-400'
-                  : 'border-white/25 bg-black/45 text-white'
-              }`}
-            >
-              <svg
-                className="h-4 w-4"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.9"
-              >
-                <rect x="3" y="3" width="18" height="18" rx="2" />
-                <line x1="9" y1="3" x2="9" y2="21" />
-                <line x1="15" y1="3" x2="15" y2="21" />
-                <line x1="3" y1="9" x2="21" y2="9" />
-                <line x1="3" y1="15" x2="21" y2="15" />
-              </svg>
-            </button>
-          </div>
-
-          {/* 中间：状态指示胶囊（点击可重播上一句 AI 语音；稳定读秒时底部附带细进度条） */}
           <button
             type="button"
             onClick={handleReplayVoice}
             disabled={!analysisResult?.voice_script}
             title={analysisResult?.voice_script ? '点击重播上一句语音指挥' : undefined}
-            className="pointer-events-auto relative flex min-w-0 items-center gap-2 overflow-hidden rounded-full border border-white/15 bg-black/45 px-3.5 py-1.5 backdrop-blur-md active:scale-95 disabled:active:scale-100"
+            className="pointer-events-auto relative flex min-w-0 items-center gap-2 overflow-hidden rounded-full border border-white/10 bg-black/40 px-3.5 py-1.5 backdrop-blur-md active:scale-95 disabled:active:scale-100"
           >
-            <span className={`h-2 w-2 shrink-0 rounded-full ${statusInfo.dotClass}`} />
-            <span className="truncate text-xs font-medium text-white/95">
+            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusInfo.dotClass}`} />
+            <span className="truncate text-xs font-light tracking-wide text-white/90">
               {statusInfo.label}
+            </span>
+            <span className="h-2.5 w-px shrink-0 bg-white/20" />
+            <span className={`shrink-0 text-xs font-medium tabular-nums ${scoreBadgeClass}`}>
+              {analysisResult != null ? analysisResult.score : '--'}
             </span>
             {autoMode &&
               machineState === DIRECTOR_STATES.STABILIZING &&
               stabilizeProgress > 0 && (
                 <span
                   aria-hidden="true"
-                  className="absolute bottom-0 left-0 h-[2px] bg-sky-400 transition-[width] duration-100"
+                  className="absolute bottom-0 left-0 h-[1.5px] bg-white transition-[width] duration-100"
                   style={{ width: `${Math.round(stabilizeProgress * 100)}%` }}
                 />
               )}
           </button>
 
-          {/* 右侧：实时审美评分 + 前后置翻转摄像头 + 后置多镜头切换 + API 设置 */}
           <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
-            <div className="flex h-9 items-center rounded-full border border-white/15 bg-black/45 px-2.5 backdrop-blur-md">
-              <span className={`text-xs font-semibold tabular-nums ${scoreBadgeClass}`}>
-                {analysisResult != null ? `${analysisResult.score} 分` : '-- 分'}
-              </span>
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setIsPosePickerOpen(false)
+                setIsFilterPickerOpen(false)
+                setIsFilterStudioOpen(false)
+                setIsToolDrawerOpen((prev) => !prev)
+              }}
+              aria-label={isToolDrawerOpen ? '收起相机工具' : '展开相机工具'}
+              className={`relative flex h-9 w-9 items-center justify-center rounded-full border backdrop-blur-md transition active:scale-90 ${
+                isToolDrawerOpen
+                  ? 'border-white bg-white text-[#050507]'
+                  : 'border-white/10 bg-black/40 text-white/90'
+              }`}
+            >
+              <span className="text-sm leading-none tracking-tighter">⋯</span>
+            </button>
 
             <button
               type="button"
@@ -1959,10 +1914,10 @@ export default function CameraViewfinder({
               disabled={isSwitchingCamera}
               aria-label={isFrontCamera ? '切换至后置摄像头' : '切换至前置摄像头'}
               title={isFrontCamera ? '当前前置，点此切后置' : '当前后置，点此切前置自拍'}
-              className={`flex h-9 w-9 items-center justify-center rounded-full border backdrop-blur-md active:scale-90 disabled:opacity-50 ${
+              className={`flex h-9 w-9 items-center justify-center rounded-full border backdrop-blur-md transition active:scale-90 disabled:opacity-50 ${
                 isFrontCamera
-                  ? 'border-sky-400/55 bg-sky-500/25 text-sky-200'
-                  : 'border-white/15 bg-black/45 text-white'
+                  ? 'border-white/50 bg-white/15 text-white'
+                  : 'border-white/10 bg-black/40 text-white/90'
               }`}
             >
               <svg
@@ -1970,280 +1925,222 @@ export default function CameraViewfinder({
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="1.9"
+                strokeWidth="1.7"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               >
-                <path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5" />
-                <path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5" />
-                <circle cx="12" cy="12" r="3" />
-                <path d="m18 22-3-3 3-3" />
-                <path d="m6 2 3 3-3 3" />
+                <path d="M17 2l4 4-4 4" />
+                <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+                <path d="M7 22l-4-4 4-4" />
+                <path d="M21 13v1a4 4 0 0 1-4 4H3" />
               </svg>
             </button>
 
-            {!isFrontCamera && cameras.length >= 2 && (
-              <button
-                type="button"
-                onClick={handleCameraSwitchClick}
-                disabled={isSwitchingCamera}
-                aria-label="切换后置多镜头"
-                title={`当前：${cameras.find((c) => c.deviceId === activeDeviceId)?.shortName || '默认镜头'}`}
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md active:scale-90 disabled:opacity-50"
-              >
-                <svg
-                  className="h-4 w-4"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.9"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <circle cx="12" cy="12" r="8" />
-                  <circle cx="12" cy="12" r="3" />
-                  <line x1="12" y1="2" x2="12" y2="4" />
-                  <line x1="12" y1="20" x2="12" y2="22" />
-                </svg>
-              </button>
-            )}
-
             <button
               type="button"
-              onClick={() => setIsSettingsOpen(true)}
-              aria-label="打开模型设置"
-              className="relative flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md active:scale-90"
+              onClick={() => {
+                setIsToolDrawerOpen(false)
+                setIsSettingsOpen(true)
+              }}
+              aria-label="打开相机与模型设置"
+              className="relative flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-black/40 text-white/90 backdrop-blur-md active:scale-90"
             >
-              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
                 <circle cx="12" cy="12" r="3" />
                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
               </svg>
               {!hasApiAuth && (
-                <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-amber-400" />
+                <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-white" />
               )}
             </button>
           </div>
         </div>
 
-        {/* 次级轻工具行（左上角）：水平仪 + 画幅比例 + 倒计时快门，紧凑不挤压主栏 */}
-        <div className="flex w-full flex-wrap items-center justify-start gap-1.5">
-          <button
-            type="button"
-            onClick={handleToggleLevel}
-            aria-label={levelEnabled ? '关闭水平仪' : '开启水平仪'}
-            className={`pointer-events-auto flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium backdrop-blur-md transition active:scale-90 ${
-              levelEnabled
-                ? 'border-emerald-400/45 bg-emerald-500/20 text-emerald-200'
-                : 'border-white/15 bg-black/45 text-zinc-400'
-            }`}
+        {/* 可折叠极简纯黑白工具抽屉（点右上角 ⋯ 展开，轻点取景画面自动收起） */}
+        {isToolDrawerOpen && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="pointer-events-auto w-full max-w-sm rounded-2xl border border-white/12 bg-[#0a0a0d]/82 p-2.5 shadow-2xl backdrop-blur-xl"
           >
-            <svg
-              className="h-3.5 w-3.5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-            >
-              <line x1="2" y1="12" x2="6" y2="12" />
-              <line x1="9" y1="12" x2="15" y2="12" />
-              <line x1="18" y1="12" x2="22" y2="12" />
-            </svg>
-            <span>{levelEnabled ? '水平仪' : '水平仪 关'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleCycleAspectMode}
-            aria-label="切换画幅比例"
-            className={`pointer-events-auto flex h-7 items-center rounded-full border px-2.5 text-[11px] font-medium tabular-nums backdrop-blur-md transition active:scale-90 ${
-              aspectMode !== 'full'
-                ? 'border-amber-300/50 bg-amber-400/20 text-amber-200'
-                : 'border-white/15 bg-black/45 text-white/85'
-            }`}
-          >
-            <span>{ASPECT_MODES.find((m) => m.id === aspectMode)?.label || '全屏'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleCycleTimer}
-            aria-label="切换倒计时快门"
-            className={`pointer-events-auto flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium tabular-nums backdrop-blur-md transition active:scale-90 ${
-              timerSeconds > 0
-                ? 'border-amber-300/50 bg-amber-400/20 text-amber-200'
-                : 'border-white/15 bg-black/45 text-zinc-300'
-            }`}
-          >
-            <svg
-              className="h-3.5 w-3.5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <circle cx="12" cy="13" r="8" />
-              <polyline points="12 9 12 13 14.5 14.5" />
-              <line x1="9" y1="2" x2="15" y2="2" />
-            </svg>
-            <span>{timerSeconds > 0 ? `${timerSeconds}s` : '定时'}</span>
-          </button>
-
-          {(isFrontCamera || supportsTorch) && (
-            <button
-              type="button"
-              onClick={handleToggleFillLight}
-              aria-label={isFrontCamera ? '切换前置屏幕柔光补光' : '开关后置 LED 补光灯'}
-              className={`pointer-events-auto flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium backdrop-blur-md transition active:scale-90 ${
-                (isFrontCamera && frontFlashMode !== 'off') || (!isFrontCamera && torchOn)
-                  ? 'border-amber-300/60 bg-amber-400/25 text-amber-200'
-                  : 'border-white/15 bg-black/45 text-zinc-300'
-              }`}
-            >
-              <svg
-                className="h-3.5 w-3.5"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+            <div className="grid grid-cols-4 gap-1.5 text-[11px]">
+              <button
+                type="button"
+                onClick={handleCycleGridMode}
+                className={`rounded-xl py-2 font-light transition active:scale-95 ${
+                  gridMode !== 'off'
+                    ? 'bg-white/16 font-medium text-white'
+                    : 'bg-white/[0.04] text-white/55'
+                }`}
               >
-                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-              </svg>
-              <span>
-                {isFrontCamera
-                  ? FRONT_FLASH_MODES.find((m) => m.id === frontFlashMode)?.label || '补光'
-                  : torchOn
-                    ? '补光 开'
-                    : '补光'}
-              </span>
-            </button>
-          )}
+                {GRID_MODES.find((m) => m.id === gridMode)?.label || '构图线'}
+              </button>
 
-          {aeAfLocked && (
-            <button
-              type="button"
-              onClick={() => {
-                unlockAeAf()
-                showToast('已解除 AE/AF 锁定')
-              }}
-              aria-label="解除 AE/AF 对焦曝光锁定"
-              className="pointer-events-auto flex h-7 items-center gap-1 rounded-full border border-amber-300 bg-amber-400/90 px-2.5 text-[11px] font-semibold text-zinc-950 shadow-sm active:scale-90"
-            >
-              <span>AE/AF 锁定</span>
-            </button>
-          )}
+              <button
+                type="button"
+                onClick={handleToggleLevel}
+                className={`rounded-xl py-2 font-light transition active:scale-95 ${
+                  levelEnabled
+                    ? 'bg-white/16 font-medium text-white'
+                    : 'bg-white/[0.04] text-white/55'
+                }`}
+              >
+                {levelEnabled ? '水平仪' : '水平 关'}
+              </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setIsFilterPickerOpen(false)
-              setIsFilterStudioOpen(false)
-              setIsPosePickerOpen((prev) => !prev)
-            }}
-            aria-label="选择人像 Pose 摆姿线框模板"
-            className={`pointer-events-auto flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium backdrop-blur-md transition active:scale-90 ${
-              activePoseTemplate || isPosePickerOpen
-                ? 'border-amber-300/55 bg-amber-400/20 text-amber-200'
-                : 'border-white/15 bg-black/45 text-zinc-300'
-            }`}
-          >
-            <svg
-              className="h-3.5 w-3.5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.9"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <circle cx="12" cy="5" r="2.5" />
-              <path d="M12 8v5" />
-              <path d="M8.5 11l3.5-1.5 3.5 1.5" />
-              <path d="M12 13l-2.5 7" />
-              <path d="M12 13l3 7" />
-            </svg>
-            <span>{activePoseTemplate ? activePoseTemplate.name : '姿势'}</span>
-          </button>
+              <button
+                type="button"
+                onClick={handleCycleAspectMode}
+                className={`rounded-xl py-2 tabular-nums font-light transition active:scale-95 ${
+                  aspectMode !== 'full'
+                    ? 'bg-white/16 font-medium text-white'
+                    : 'bg-white/[0.04] text-white/55'
+                }`}
+              >
+                {ASPECT_MODES.find((m) => m.id === aspectMode)?.label || '全屏'}
+              </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setIsPosePickerOpen(false)
-              setIsFilterStudioOpen(false)
-              setIsFilterPickerOpen((prev) => !prev)
-            }}
-            aria-label="选择人像滤镜或自定义调色"
-            className={`pointer-events-auto flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium backdrop-blur-md transition active:scale-90 ${
-              activeFilter.id !== 'original' || isFilterPickerOpen || isFilterStudioOpen
-                ? 'border-amber-300/55 bg-amber-400/20 text-amber-200'
-                : 'border-white/15 bg-black/45 text-zinc-300'
-            }`}
-          >
-            <svg
-              className="h-3.5 w-3.5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.9"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <circle cx="9.5" cy="9.5" r="5" />
-              <circle cx="15" cy="14.5" r="5" />
-            </svg>
-            <span>
-              {activeFilter.id !== 'original' ? activeFilter.name : '滤镜'}
-            </span>
-          </button>
+              <button
+                type="button"
+                onClick={handleCycleTimer}
+                className={`rounded-xl py-2 tabular-nums font-light transition active:scale-95 ${
+                  timerSeconds > 0
+                    ? 'bg-white/16 font-medium text-white'
+                    : 'bg-white/[0.04] text-white/55'
+                }`}
+              >
+                {timerSeconds > 0 ? `定时 ${timerSeconds}s` : '定时 关'}
+              </button>
 
-          {Math.abs(exposureBias) >= 0.1 && (
-            <button
-              type="button"
-              onClick={() => {
-                resetExposure()
-                showToast('曝光已重置为 0.0')
-              }}
-              aria-label="重置曝光补偿"
-              className="pointer-events-auto flex h-7 items-center gap-1 rounded-full border border-amber-300/55 bg-amber-400/20 px-2.5 text-[11px] font-semibold tabular-nums text-amber-200 backdrop-blur-md active:scale-90"
-            >
-              <span>☀</span>
-              <span>
-                {exposureBias > 0 ? `+${exposureBias.toFixed(1)}` : exposureBias.toFixed(1)}
-              </span>
-            </button>
-          )}
-        </div>
+              <button
+                type="button"
+                onClick={handleToggleVoice}
+                className={`rounded-xl py-2 font-light transition active:scale-95 ${
+                  voiceEnabled
+                    ? 'bg-white/16 font-medium text-white'
+                    : 'bg-white/[0.04] text-white/55'
+                }`}
+              >
+                {voiceEnabled ? '语音 开' : '语音 关'}
+              </button>
 
-        {/* 端侧零延迟预警（前置自拍时不提示后置专属的死亡俯拍；优先俯拍，其次端侧切脚/逆光/头顶预警） */}
+              <button
+                type="button"
+                onClick={handleToggleAutoMode}
+                className={`rounded-xl py-2 font-light transition active:scale-95 ${
+                  autoMode
+                    ? 'bg-white/16 font-medium text-white'
+                    : 'bg-white/[0.04] text-white/55'
+                }`}
+              >
+                {autoMode ? '自动导' : '手动导'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const next = saveWatermarkEnabled(!watermarkEnabled)
+                  setWatermarkEnabled(next)
+                  showToast(next ? '已开启镜语底部参数水印' : '已关闭底部参数水印')
+                }}
+                className={`rounded-xl py-2 font-light transition active:scale-95 ${
+                  watermarkEnabled
+                    ? 'bg-white/16 font-medium text-white'
+                    : 'bg-white/[0.04] text-white/55'
+                }`}
+              >
+                {watermarkEnabled ? '水印 开' : '水印 关'}
+              </button>
+
+              {isFrontCamera || supportsTorch ? (
+                <button
+                  type="button"
+                  onClick={handleToggleFillLight}
+                  className={`rounded-xl py-2 font-light transition active:scale-95 ${
+                    (isFrontCamera && frontFlashMode !== 'off') || (!isFrontCamera && torchOn)
+                      ? 'bg-white/16 font-medium text-white'
+                      : 'bg-white/[0.04] text-white/55'
+                  }`}
+                >
+                  {isFrontCamera
+                    ? FRONT_FLASH_MODES.find((m) => m.id === frontFlashMode)?.label || '补光'
+                    : torchOn
+                      ? '补光 开'
+                      : '补光 关'}
+                </button>
+              ) : !isFrontCamera && cameras.length >= 2 ? (
+                <button
+                  type="button"
+                  onClick={handleCameraSwitchClick}
+                  disabled={isSwitchingCamera}
+                  className="rounded-xl bg-white/[0.06] py-2 font-light text-white/80 transition active:scale-95 disabled:opacity-50"
+                >
+                  切镜头
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsToolDrawerOpen(false)}
+                  className="rounded-xl bg-white/[0.04] py-2 font-light text-white/55 active:scale-95"
+                >
+                  收起
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* 仅在主动锁定或调过曝光时浮现极简微标（平时零遮挡） */}
+        {(aeAfLocked || Math.abs(exposureBias) >= 0.1) && (
+          <div className="pointer-events-auto flex items-center gap-1.5">
+            {aeAfLocked && (
+              <button
+                type="button"
+                onClick={() => {
+                  unlockAeAf()
+                  showToast('已解除 AE/AF 锁定')
+                }}
+                aria-label="解除 AE/AF 对焦曝光锁定"
+                className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-semibold tracking-wider text-[#050507] shadow active:scale-90"
+              >
+                AE/AF 锁定
+              </button>
+            )}
+            {Math.abs(exposureBias) >= 0.1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  resetExposure()
+                  showToast('曝光已重置为 0.0')
+                }}
+                aria-label="重置曝光补偿"
+                className="rounded-full border border-white/25 bg-black/55 px-2.5 py-0.5 text-[10px] font-medium tabular-nums text-white backdrop-blur-md active:scale-90"
+              >
+                ☀ {exposureBias > 0 ? `+${exposureBias.toFixed(1)}` : exposureBias.toFixed(1)}
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* 端侧零延迟预警（克制纯黑白深色玻璃风） */}
         {!isFrontCamera && isDownwardTiltWarning ? (
-          <div className="flex max-w-[92vw] items-center gap-1.5 rounded-2xl border border-amber-400/50 bg-amber-950/75 px-4 py-2 text-xs font-semibold text-amber-100 shadow-lg backdrop-blur-md">
-            <span>📐 机位太高显腿短，放低至腰部仰拍</span>
+          <div className="flex max-w-[90vw] items-center gap-1.5 rounded-full border border-white/20 bg-black/70 px-4 py-1.5 text-xs font-medium text-white shadow-lg backdrop-blur-md">
+            <span>机位偏高显腿短 · 放低至腰部仰拍</span>
           </div>
         ) : edgeVisionEnabled && edgeWarning?.text ? (
-          <div className="flex max-w-[92vw] items-center gap-1.5 rounded-2xl border border-amber-400/45 bg-amber-950/70 px-4 py-2 text-xs font-semibold text-amber-100 shadow-lg backdrop-blur-md">
+          <div className="flex max-w-[90vw] items-center gap-1.5 rounded-full border border-white/20 bg-black/70 px-4 py-1.5 text-xs font-medium text-white shadow-lg backdrop-blur-md">
             <span>{edgeWarning.text}</span>
           </div>
         ) : null}
 
-        {/* 精简悬浮指令字幕（默认开启语音时隐藏，仅在静音/缺少语音包或用户设为始终显示时出现） */}
+        {/* 精简悬浮指令字幕（默认开语音时隐藏） */}
         {shouldShowCaption && (
           <button
             type="button"
             onClick={handleReplayVoice}
-            className="pointer-events-auto flex max-w-[88vw] items-center gap-1.5 rounded-full border border-white/20 bg-black/55 px-3.5 py-1.5 text-center shadow-lg backdrop-blur-md active:scale-95"
+            className="pointer-events-auto flex max-w-[88vw] items-center gap-1.5 rounded-full border border-white/15 bg-black/60 px-3.5 py-1.5 text-center shadow-lg backdrop-blur-md active:scale-95"
           >
-            <span
-              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                analysisResult.status === 'ready_to_shoot'
-                  ? 'bg-emerald-400'
-                  : 'bg-amber-400'
-              }`}
-            />
-            <span className="truncate text-xs font-medium tracking-wide text-white">
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-white" />
+            <span className="truncate text-xs font-light tracking-wide text-white">
               {analysisResult.hud_text}
             </span>
           </button>
@@ -2251,13 +2148,13 @@ export default function CameraViewfinder({
 
         {/* 异常提示胶囊 */}
         {analysisError && (
-          <div className="pointer-events-auto flex max-w-[92vw] items-center gap-2 rounded-2xl border border-rose-400/35 bg-rose-950/75 px-3.5 py-2 text-xs text-rose-100 backdrop-blur-md">
+          <div className="pointer-events-auto flex max-w-[90vw] items-center gap-2 rounded-full border border-white/20 bg-black/75 px-3.5 py-1.5 text-xs text-zinc-200 backdrop-blur-md">
             <span>{analysisError.message}</span>
             {analysisError.missingKey && (
               <button
                 type="button"
                 onClick={() => setIsSettingsOpen(true)}
-                className="shrink-0 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-zinc-950"
+                className="shrink-0 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#050507]"
               >
                 去配置
               </button>
@@ -2441,87 +2338,129 @@ export default function CameraViewfinder({
           onSelectPreset={selectPresetZoom}
           onSlideZoom={setZoomSmooth}
           onDragStateChange={setIsDialDragging}
+          leftSlot={
+            <button
+              type="button"
+              onClick={() => {
+                setIsToolDrawerOpen(false)
+                setIsFilterPickerOpen(false)
+                setIsFilterStudioOpen(false)
+                setIsPosePickerOpen(true)
+              }}
+              aria-label="打开人像摆姿引导"
+              className={`pointer-events-auto relative flex h-8 items-center gap-1 rounded-full px-3 text-xs tracking-wider transition active:scale-90 ${
+                activePoseTemplate
+                  ? 'border border-white/35 bg-black/50 font-medium text-white backdrop-blur-md'
+                  : 'bg-black/35 font-light text-white/75 backdrop-blur-md hover:text-white'
+              }`}
+            >
+              <span>姿势</span>
+              {activePoseTemplate && (
+                <span className="h-1.5 w-1.5 rounded-full bg-white" />
+              )}
+            </button>
+          }
+          rightSlot={
+            <button
+              type="button"
+              onClick={() => {
+                setIsToolDrawerOpen(false)
+                setIsPosePickerOpen(false)
+                setIsFilterStudioOpen(false)
+                setIsFilterPickerOpen(true)
+              }}
+              aria-label="打开人像滤镜与调色"
+              className={`pointer-events-auto relative flex h-8 items-center gap-1 rounded-full px-3 text-xs tracking-wider transition active:scale-90 ${
+                activeFilter.id !== 'original'
+                  ? 'border border-white/35 bg-black/50 font-medium text-white backdrop-blur-md'
+                  : 'bg-black/35 font-light text-white/75 backdrop-blur-md hover:text-white'
+              }`}
+            >
+              <span>滤镜</span>
+              {activeFilter.id !== 'original' && (
+                <span className="h-1.5 w-1.5 rounded-full bg-white" />
+              )}
+            </button>
+          }
         />
       )}
 
-      {/* 底部操作区：左（对比相册缩略图） / 中（双环状态快门） / 右（手动 AI 诊断） */}
+      {/* 底部哈苏极简三栏操控区：左（圆角相册） / 中（纯白双环快门） / 右（极简圆形 AI 触发键） */}
       <div
-        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-3 items-center px-6"
+        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-3 items-center px-7"
         style={{ paddingBottom: 'max(14px, calc(env(safe-area-inset-bottom) + 6px))' }}
       >
-        {/* 左下角：对比相册缩略图按钮 */}
+        {/* 左下角：极简圆角相册缩略图 */}
         <div className="flex items-center justify-start">
           <button
             type="button"
-            onClick={() => setIsComparisonOpen(true)}
-            aria-label="查看拍前拍后对比相册"
-            className="relative flex h-12 w-12 items-center justify-center overflow-hidden rounded-xl border border-white/30 bg-black/55 shadow-lg backdrop-blur-md transition-transform duration-100 active:scale-90"
+            onClick={() => {
+              setIsToolDrawerOpen(false)
+              setIsComparisonOpen(true)
+            }}
+            aria-label="查看相册与拍后换滤镜"
+            className="relative flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl border border-white/25 bg-black/45 shadow-lg backdrop-blur-md transition-transform duration-100 active:scale-90"
           >
             {latestThumbUrl ? (
               <img
                 src={latestThumbUrl}
-                alt="对比相册缩略图"
+                alt="相册缩略图"
                 className="h-full w-full object-cover"
               />
             ) : (
-              <svg className="h-5 w-5 text-white/80" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <svg className="h-4 w-4 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
                 <rect x="3" y="4" width="18" height="16" rx="2" />
                 <line x1="12" y1="4" x2="12" y2="20" />
               </svg>
             )}
 
-            <span className="absolute inset-x-0 bottom-0 bg-black/65 py-[1px] text-center text-[9px] font-medium text-white">
+            <span className="absolute inset-x-0 bottom-0 bg-black/70 py-[1px] text-center text-[9px] font-light tracking-wider text-white/90">
               {capturedPhotos.length > 0
-                ? `相册 ${capturedPhotos.length}`
+                ? `${capturedPhotos.length}`
                 : comparisonRecords.length > 0
-                  ? `对比 ${comparisonRecords.length}`
+                  ? `${comparisonRecords.length}`
                   : '相册'}
             </span>
           </button>
         </div>
 
-        {/* 正下方：双环状态快门按钮（倒计时中变为红色方块一键取消） */}
+        {/* 正下方：极简纯白双环快门（倒计时中变为纯白圆角方块一键取消） */}
         <div className="flex items-center justify-center">
           <button
             type="button"
             onClick={handleCapturePhoto}
             disabled={!isVideoReady}
             aria-label={countdownLeft !== null ? '取消倒计时拍照' : '拍照并保存'}
-            className={`flex h-[68px] w-[68px] items-center justify-center rounded-full border-[3.5px] p-[5px] transition-all duration-200 active:scale-90 disabled:opacity-50 ${
+            className={`flex h-[68px] w-[68px] items-center justify-center rounded-full border-2 p-[5px] transition-all duration-200 active:scale-90 disabled:opacity-50 ${
               countdownLeft !== null
-                ? 'border-rose-400 bg-rose-500/20 shadow-[0_0_24px_rgba(251,113,133,0.6)]'
+                ? 'border-white bg-white/15 shadow-[0_0_24px_rgba(255,255,255,0.45)]'
                 : statusInfo.shutterRingClass
             }`}
           >
             {countdownLeft !== null ? (
-              <span className="block h-6 w-6 rounded-md bg-rose-400" />
+              <span className="block h-5 w-5 rounded-sm bg-white" />
             ) : (
               <span className="block h-full w-full rounded-full bg-white" />
             )}
           </button>
         </div>
 
-        {/* 右下角：手动 AI 诊断按钮（可跳过防抖/冷却等待立即分析） */}
+        {/* 右下角：极简圆形 AI 手动诊断键 */}
         <div className="flex items-center justify-end">
           <button
             type="button"
-            onClick={() => runDiagnosis({ isManual: true })}
+            onClick={() => {
+              setIsToolDrawerOpen(false)
+              runDiagnosis({ isManual: true })
+            }}
             disabled={!isVideoReady || isAnalyzing}
-            aria-label="跳过等待立即让 AI 导演诊断当前画面"
-            className="flex h-12 items-center gap-1.5 rounded-full border border-white/25 bg-black/55 px-4 text-xs font-semibold text-white shadow-lg backdrop-blur-md transition-transform duration-100 active:scale-90 disabled:opacity-60"
+            aria-label="立即让 AI 导演诊断当前画面"
+            className="flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-black/45 text-xs font-medium tracking-wider text-white shadow-lg backdrop-blur-md transition-transform duration-100 active:scale-90 disabled:opacity-55"
           >
             {isAnalyzing ? (
-              <>
-                <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-sky-300" />
-                <span>观察中</span>
-              </>
+              <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/25 border-t-white" />
             ) : (
-              <>
-                <svg className="h-4 w-4 text-sky-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
-                </svg>
-                <span>AI 诊断</span>
-              </>
+              <span>AI</span>
             )}
           </button>
         </div>

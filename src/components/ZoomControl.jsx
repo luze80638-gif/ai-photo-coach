@@ -39,6 +39,8 @@ export default function ZoomControl({
   onSelectPreset,
   onSlideZoom,
   onDragStateChange,
+  leftSlot = null,
+  rightSlot = null,
 }) {
   const [isExpanded, setIsExpanded] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
@@ -223,109 +225,115 @@ export default function ZoomControl({
       className="pointer-events-none fixed inset-x-0 z-20 flex flex-col items-center gap-1.5"
       style={{ bottom: 'calc(12% + 20px)' }}
     >
-      {/* 展开刻度盘或双指捏合时，顶部浮现精准倍率读数与当前镜头标 */}
+      {/* 展开刻度盘或双指捏合时，顶部浮现精准倍率读数与当前镜头标（哈苏纯黑白极简风） */}
       {showDial && (
-        <div className="flex items-center gap-1.5 rounded-full border border-white/15 bg-black/65 px-3 py-0.5 text-xs font-semibold tabular-nums text-amber-300 shadow-md backdrop-blur-md">
+        <div className="flex items-center gap-1.5 rounded-full border border-white/15 bg-black/70 px-3 py-0.5 text-xs font-medium tabular-nums text-white shadow-md backdrop-blur-md">
           <span>{zoom.toFixed(1)}×</span>
           <span className="h-2.5 w-[1px] bg-white/25" />
-          <span className="text-[10px] font-medium text-white/80">
+          <span className="text-[10px] font-light text-white/75">
             {isSwitchingLens ? '切换镜头...' : activeLensLabel}
           </span>
         </div>
       )}
 
-      {/* 交互主体：收起时为 iPhone 快捷圆钮，滑动时平滑展开为刻度滑轨 */}
-      <div
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={finishDrag}
-        onPointerCancel={finishDrag}
-        role="slider"
-        aria-label="滑动调整相机变焦倍数"
-        aria-valuemin={minZoom}
-        aria-valuemax={maxZoom}
-        aria-valuenow={zoom}
-        className="pointer-events-auto touch-none select-none"
-      >
-        {showDial ? (
-          <div className="relative flex h-12 w-[min(86vw,340px)] flex-col justify-center overflow-hidden rounded-full border border-white/15 bg-black/55 shadow-2xl backdrop-blur-md">
-            {/* 左右渐变渐隐遮罩 */}
-            <div
-              className="relative h-full w-full"
-              style={{
-                maskImage:
-                  'linear-gradient(to right, transparent 0%, black 18%, black 82%, transparent 100%)',
-                WebkitMaskImage:
-                  'linear-gradient(to right, transparent 0%, black 18%, black 82%, transparent 100%)',
-              }}
-            >
-              {/* 移动的刻度尺 */}
+      {/* 交互主体：收起时两侧可挂载极简「姿势 / 滤镜」触点，滑动时平滑展开为纯白刻度滑轨 */}
+      <div className="flex items-center justify-center gap-4">
+        {!showDial && leftSlot}
+
+        <div
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={finishDrag}
+          onPointerCancel={finishDrag}
+          role="slider"
+          aria-label="滑动调整相机变焦倍数"
+          aria-valuemin={minZoom}
+          aria-valuemax={maxZoom}
+          aria-valuenow={zoom}
+          className="pointer-events-auto touch-none select-none"
+        >
+          {showDial ? (
+            <div className="relative flex h-12 w-[min(86vw,340px)] flex-col justify-center overflow-hidden rounded-full border border-white/15 bg-black/60 shadow-2xl backdrop-blur-md">
+              {/* 左右渐变渐隐遮罩 */}
               <div
-                className="absolute left-1/2 top-0 h-full will-change-transform"
+                className="relative h-full w-full"
                 style={{
-                  transform: `translate3d(${-currentTrackPx}px, 0, 0)`,
-                  transition: isDragging || isPinching ? 'none' : 'transform 120ms ease-out',
+                  maskImage:
+                    'linear-gradient(to right, transparent 0%, black 18%, black 82%, transparent 100%)',
+                  WebkitMaskImage:
+                    'linear-gradient(to right, transparent 0%, black 18%, black 82%, transparent 100%)',
                 }}
               >
-                {ticks.map((tick) => (
-                  <div
-                    key={tick.value}
-                    className="absolute top-2 flex -translate-x-1/2 flex-col items-center"
-                    style={{ left: `${tick.px}px` }}
-                  >
-                    <span
-                      className={
-                        tick.isMajor
-                          ? 'h-4 w-[1.5px] rounded-full bg-white'
-                          : tick.isHalf
-                            ? 'h-3 w-[1.2px] rounded-full bg-white/75'
-                            : 'h-2 w-[1px] rounded-full bg-white/40'
-                      }
-                    />
-                    {tick.isMajor && (
-                      <span className="mt-1 text-[9px] font-medium tabular-nums text-white/80">
-                        {formatPresetLabel(tick.value)}
-                      </span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* 中央固定黄色指针 */}
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute left-1/2 top-1.5 h-5 w-[2px] -translate-x-1/2 rounded-full bg-amber-300 shadow-[0_0_8px_rgba(252,211,77,0.85)]"
-            />
-          </div>
-        ) : (
-          <div className="flex items-center gap-1 rounded-full border border-white/15 bg-black/45 p-1 shadow-lg backdrop-blur-md">
-            {presets.map((preset) => {
-              const isActive = preset === activePresetValue
-              const showCustomDecimal = isActive && Math.abs(zoom - preset) >= 0.1
-              const labelText = showCustomDecimal
-                ? `${zoom.toFixed(1)}×`
-                : isActive
-                  ? `${formatPresetLabel(preset)}×`
-                  : formatPresetLabel(preset)
-
-              return (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={(e) => handlePresetClick(e, preset)}
-                  className={`flex h-8 min-w-[32px] items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums transition-all duration-150 active:scale-90 ${
-                    isActive
-                      ? 'scale-105 border border-amber-300/65 bg-amber-400/20 text-amber-300 shadow-sm'
-                      : 'text-white/85 hover:bg-white/10'
-                  }`}
+                {/* 移动的刻度尺 */}
+                <div
+                  className="absolute left-1/2 top-0 h-full will-change-transform"
+                  style={{
+                    transform: `translate3d(${-currentTrackPx}px, 0, 0)`,
+                    transition: isDragging || isPinching ? 'none' : 'transform 120ms ease-out',
+                  }}
                 >
-                  {labelText}
-                </button>
-              )
-            })}
-          </div>
-        )}
+                  {ticks.map((tick) => (
+                    <div
+                      key={tick.value}
+                      className="absolute top-2 flex -translate-x-1/2 flex-col items-center"
+                      style={{ left: `${tick.px}px` }}
+                    >
+                      <span
+                        className={
+                          tick.isMajor
+                            ? 'h-4 w-[1.5px] rounded-full bg-white'
+                            : tick.isHalf
+                              ? 'h-3 w-[1.2px] rounded-full bg-white/70'
+                              : 'h-2 w-[1px] rounded-full bg-white/35'
+                        }
+                      />
+                      {tick.isMajor && (
+                        <span className="mt-1 text-[9px] font-light tabular-nums text-white/75">
+                          {formatPresetLabel(tick.value)}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* 中央固定纯白光学指针 */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 top-1.5 h-5 w-[2px] -translate-x-1/2 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.85)]"
+              />
+            </div>
+          ) : (
+            <div className="flex items-center gap-0.5 rounded-full border border-white/12 bg-black/45 p-1 shadow-lg backdrop-blur-md">
+              {presets.map((preset) => {
+                const isActive = preset === activePresetValue
+                const showCustomDecimal = isActive && Math.abs(zoom - preset) >= 0.1
+                const labelText = showCustomDecimal
+                  ? `${zoom.toFixed(1)}×`
+                  : isActive
+                    ? `${formatPresetLabel(preset)}×`
+                    : formatPresetLabel(preset)
+
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={(e) => handlePresetClick(e, preset)}
+                    className={`flex h-7 min-w-[30px] items-center justify-center rounded-full px-1.5 text-[11px] font-medium tabular-nums transition-all duration-150 active:scale-90 ${
+                      isActive
+                        ? 'bg-white text-[#050507] shadow-sm'
+                        : 'text-white/70 hover:text-white'
+                    }`}
+                  >
+                    {labelText}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        {!showDial && rightSlot}
       </div>
     </div>
   )

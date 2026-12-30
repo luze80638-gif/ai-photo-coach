@@ -191,9 +191,9 @@ export default function ComparisonModal({
                       step="5"
                       value={Math.round(editIntensity * 100)}
                       onChange={(e) => setEditIntensity(Number(e.target.value) / 100)}
-                      className="h-1.5 flex-1 accent-amber-300"
+                      className="h-1 flex-1 accent-white"
                     />
-                    <span className="w-9 shrink-0 text-right text-[11px] font-semibold tabular-nums text-amber-200">
+                    <span className="w-9 shrink-0 text-right text-[11px] font-medium tabular-nums text-white/85">
                       {Math.round(editIntensity * 100)}%
                     </span>
                   </div>
@@ -211,8 +211,8 @@ export default function ComparisonModal({
                         onClick={() => setEditFilterId(item.id)}
                         className={`relative flex w-16 shrink-0 flex-col items-center rounded-2xl border p-1.5 transition active:scale-95 ${
                           isSelected
-                            ? 'border-amber-300 bg-amber-400/20 text-amber-200'
-                            : 'border-white/12 bg-white/5 text-zinc-200'
+                            ? 'border-white bg-white/15 text-white'
+                            : 'border-white/10 bg-white/[0.04] text-zinc-400'
                         }`}
                       >
                         <div
@@ -237,7 +237,7 @@ export default function ComparisonModal({
                           {item.name}
                         </span>
                         {item.isCustom && (
-                          <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-sky-400" />
+                          <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-white" />
                         )}
                       </button>
                     )
@@ -254,8 +254,8 @@ export default function ComparisonModal({
                         onClick={() => setPhotoIdx(idx)}
                         className={`h-12 w-12 shrink-0 overflow-hidden rounded-xl border-2 transition ${
                           idx === safePhotoIdx
-                            ? 'border-emerald-400'
-                            : 'border-white/15 opacity-60'
+                            ? 'border-white'
+                            : 'border-white/15 opacity-55'
                         }`}
                       >
                         <img
@@ -319,7 +319,7 @@ export default function ComparisonModal({
                   }}
                 />
 
-                <p className="mt-3 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-3.5 py-1 text-[11px] text-emerald-200">
+                <p className="mt-3 rounded-full border border-white/15 bg-white/[0.06] px-3.5 py-1 text-[11px] text-zinc-300">
                   长按上方图片选择「存储到“照片”」即可保存至相册
                 </p>
 
@@ -332,8 +332,8 @@ export default function ComparisonModal({
                         onClick={() => setCompareIdx(idx)}
                         className={`relative h-14 w-20 shrink-0 overflow-hidden rounded-lg border-2 transition ${
                           idx === safeCompareIdx
-                            ? 'border-emerald-400'
-                            : 'border-white/15 opacity-65'
+                            ? 'border-white'
+                            : 'border-white/15 opacity-55'
                         }`}
                       >
                         <img

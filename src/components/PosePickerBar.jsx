@@ -43,7 +43,7 @@ export default function PosePickerBar({
     <div
       onClick={(e) => e.stopPropagation()}
       onTouchStart={(e) => e.stopPropagation()}
-      className="pointer-events-auto fixed inset-x-0 z-[25] mx-auto flex w-[min(94vw,430px)] flex-col gap-2 rounded-3xl border border-white/15 bg-black/78 p-3 text-white shadow-2xl backdrop-blur-md"
+      className="pointer-events-auto fixed inset-x-0 z-[25] mx-auto flex w-[min(94vw,430px)] flex-col gap-2 rounded-3xl border border-white/12 bg-[#0a0a0d]/85 p-3 text-white shadow-2xl backdrop-blur-xl"
       style={{ bottom: 'calc(max(14px, env(safe-area-inset-bottom)) + 88px)' }}
     >
       {/* 隐藏的本地选图输入框 */}
@@ -75,11 +75,11 @@ export default function PosePickerBar({
             type="button"
             disabled={isExtracting}
             onClick={() => fileInputRef.current?.click()}
-            className="flex h-7 items-center gap-1 rounded-full border border-sky-400/50 bg-sky-500/20 px-2.5 text-[11px] font-medium text-sky-200 active:scale-90 disabled:opacity-50"
+            className="flex h-7 items-center gap-1 rounded-full border border-white/20 bg-white/[0.08] px-2.5 text-[11px] font-medium text-white active:scale-90 disabled:opacity-50"
           >
             {isExtracting ? (
               <>
-                <span className="h-3 w-3 animate-spin rounded-full border-2 border-sky-200/30 border-t-sky-200" />
+                <span className="h-3 w-3 animate-spin rounded-full border-2 border-white/30 border-t-white" />
                 <span>提取中</span>
               </>
             ) : (
@@ -109,8 +109,8 @@ export default function PosePickerBar({
                 aria-label="左右镜像翻转摆姿"
                 className={`flex h-6 items-center gap-1 rounded-full border px-2 text-[10px] font-medium transition active:scale-90 ${
                   mirrored
-                    ? 'border-sky-400/55 bg-sky-500/25 text-sky-200'
-                    : 'border-white/15 bg-white/10 text-zinc-200'
+                    ? 'border-white bg-white text-zinc-950'
+                    : 'border-white/15 bg-white/[0.06] text-zinc-300'
                 }`}
               >
                 <span>⇄</span>
@@ -123,8 +123,8 @@ export default function PosePickerBar({
                   onClick={onToggleDisplayMode}
                   className={`flex h-6 items-center rounded-full border px-2 text-[10px] font-medium transition active:scale-90 ${
                     displayMode === 'ghost'
-                      ? 'border-amber-300/55 bg-amber-400/20 text-amber-200'
-                      : 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                      ? 'border-white bg-white text-zinc-950'
+                      : 'border-white/25 bg-white/10 text-white'
                   }`}
                 >
                   {displayMode === 'ghost' ? '模式：原图叠影' : '模式：纯白线稿'}
@@ -136,7 +136,7 @@ export default function PosePickerBar({
               <button
                 type="button"
                 onClick={() => onDeleteCustomPose(activeTemplate.id)}
-                className="flex h-6 items-center rounded-full border border-rose-400/35 bg-rose-500/15 px-2 text-[10px] text-rose-200 active:scale-90"
+                className="flex h-6 items-center rounded-full border border-white/15 bg-white/[0.06] px-2 text-[10px] text-zinc-300 active:scale-90"
               >
                 删除
               </button>
@@ -153,9 +153,9 @@ export default function PosePickerBar({
                 step="5"
                 value={Math.round(opacity * 100)}
                 onChange={(e) => onChangeOpacity?.(Number(e.target.value) / 100)}
-                className="h-1 flex-1 accent-amber-300"
+                className="h-1 flex-1 accent-white"
               />
-              <span className="w-7 shrink-0 text-right text-[10px] tabular-nums text-amber-200">
+              <span className="w-7 shrink-0 text-right text-[10px] tabular-nums text-white/85">
                 {Math.round(opacity * 100)}%
               </span>
             </div>
@@ -169,9 +169,9 @@ export default function PosePickerBar({
                 step="5"
                 value={Math.round(scale * 100)}
                 onChange={(e) => onChangeScale?.(Number(e.target.value) / 100)}
-                className="h-1 flex-1 accent-amber-300"
+                className="h-1 flex-1 accent-white"
               />
-              <span className="w-7 shrink-0 text-right text-[10px] tabular-nums text-amber-200">
+              <span className="w-7 shrink-0 text-right text-[10px] tabular-nums text-white/85">
                 {Math.round(scale * 100)}%
               </span>
             </div>
@@ -187,8 +187,8 @@ export default function PosePickerBar({
           onClick={() => onSelectPose('')}
           className={`flex w-16 shrink-0 flex-col items-center justify-center rounded-2xl border p-2 transition active:scale-95 ${
             !activePoseId
-              ? 'border-amber-300 bg-amber-400/20 text-amber-200'
-              : 'border-white/12 bg-white/5 text-zinc-300'
+              ? 'border-white bg-white/15 text-white'
+              : 'border-white/10 bg-white/[0.04] text-zinc-400'
           }`}
         >
           <span className="text-lg leading-none">⊘</span>
@@ -205,8 +205,8 @@ export default function PosePickerBar({
               onClick={() => onSelectPose(pose.id)}
               className={`relative flex w-[72px] shrink-0 flex-col items-center rounded-2xl border px-1.5 py-1.5 transition active:scale-95 ${
                 isSelected
-                  ? 'border-amber-300 bg-amber-400/20 text-amber-200 shadow-sm'
-                  : 'border-white/12 bg-white/5 text-zinc-200'
+                  ? 'border-white bg-white/15 text-white shadow-sm'
+                  : 'border-white/10 bg-white/[0.04] text-zinc-400'
               }`}
             >
               <div className="relative flex h-12 w-10 items-center justify-center overflow-hidden rounded-lg bg-zinc-900/90">
@@ -227,7 +227,7 @@ export default function PosePickerBar({
               <span className="mt-1 max-w-full truncate text-[10px] font-medium">
                 {pose.name}
               </span>
-              <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-sky-400" />
+              <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-white" />
             </button>
           )
         })}
@@ -242,8 +242,8 @@ export default function PosePickerBar({
               onClick={() => onSelectPose(pose.id)}
               className={`flex w-[72px] shrink-0 flex-col items-center rounded-2xl border px-1.5 py-1.5 transition active:scale-95 ${
                 isSelected
-                  ? 'border-amber-300 bg-amber-400/20 text-amber-200 shadow-sm'
-                  : 'border-white/12 bg-white/5 text-zinc-200'
+                  ? 'border-white bg-white/15 text-white shadow-sm'
+                  : 'border-white/10 bg-white/[0.04] text-zinc-400'
               }`}
             >
               <div className="flex h-12 w-10 items-center justify-center overflow-hidden rounded-lg bg-zinc-900/85 p-0.5">

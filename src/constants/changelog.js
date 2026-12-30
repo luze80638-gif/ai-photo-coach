@@ -2,10 +2,20 @@
  * 应用版本号与更新公告配置（每次 Git 迭代同步更新）
  */
 
-export const APP_VERSION = 'v2.1.0'
+export const APP_VERSION = 'v2.1.1'
 export const LAST_SEEN_VERSION_KEY = 'ai_photo_coach_last_seen_version_v1'
 
 export const CHANGELOG = [
+  {
+    version: 'v2.1.1',
+    date: '2026-12-30',
+    title: '「镜语」细节封口：专属桌面图标、快门音效与拍后水印',
+    highlights: [
+      '补齐纯黑底斜体「镜语」PWA 专属桌面图标与浏览器 Favicon，iPhone/安卓添加到主屏幕宛如原生精品 App',
+      '相册「拍后换滤镜」新增极简「水印 开/关」按钮，后期换完滤镜导出时也能带上斜体「镜语」参数水印与真实拍摄焦段',
+      '新增 Web Audio 轻脆机械快门音效开关（默认开）与蓝牙自拍杆/键盘遥控拍照支持',
+    ],
+  },
   {
     version: 'v2.1.0',
     date: '2026-12-30',

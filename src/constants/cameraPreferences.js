@@ -8,6 +8,7 @@
 const QUALITY_STORAGE_KEY = 'jingyu_camera_quality_v1'
 const WATERMARK_STORAGE_KEY = 'jingyu_photo_watermark_v1'
 const FRONT_FLASH_STORAGE_KEY = 'jingyu_front_flash_mode_v1'
+const SHUTTER_SOUND_STORAGE_KEY = 'jingyu_shutter_sound_v1'
 
 export const CAMERA_QUALITY_MODES = [
   {
@@ -111,4 +112,25 @@ export function saveFrontFlashMode(mode) {
     // ignore
   }
   return valid
+}
+
+export function loadShutterSoundEnabled() {
+  try {
+    const saved = window.localStorage.getItem(SHUTTER_SOUND_STORAGE_KEY)
+    if (saved === 'false') return false
+    if (saved === 'true') return true
+  } catch {
+    // ignore
+  }
+  return true
+}
+
+export function saveShutterSoundEnabled(enabled) {
+  const next = Boolean(enabled)
+  try {
+    window.localStorage.setItem(SHUTTER_SOUND_STORAGE_KEY, String(next))
+  } catch {
+    // ignore
+  }
+  return next
 }

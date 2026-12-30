@@ -47,6 +47,7 @@ export default function SettingsModal({
   edgeVisionEnabled,
   qualityMode,
   watermarkEnabled,
+  shutterSoundEnabled,
   onSave,
   onClose,
 }) {
@@ -65,6 +66,9 @@ export default function SettingsModal({
   const [nextWatermarkEnabled, setNextWatermarkEnabled] = useState(
     Boolean(watermarkEnabled),
   )
+  const [nextShutterSound, setNextShutterSound] = useState(
+    shutterSoundEnabled !== undefined ? Boolean(shutterSoundEnabled) : true,
+  )
   const [showKey, setShowKey] = useState(false)
 
   const handleSubmit = (e) => {
@@ -79,6 +83,7 @@ export default function SettingsModal({
       edgeVisionEnabled: nextEdgeVision,
       qualityMode: nextQualityMode,
       watermarkEnabled: nextWatermarkEnabled,
+      shutterSoundEnabled: nextShutterSound,
     })
     onClose()
   }
@@ -92,6 +97,7 @@ export default function SettingsModal({
     setNextEdgeVision(true)
     setNextQualityMode('hd')
     setNextWatermarkEnabled(false)
+    setNextShutterSound(true)
   }
 
   return (
@@ -182,6 +188,33 @@ export default function SettingsModal({
               <span
                 className={`block h-5 w-5 translate-y-0.5 rounded-full shadow transition-transform ${
                   nextWatermarkEnabled
+                    ? 'translate-x-5.5 bg-zinc-950'
+                    : 'translate-x-0.5 bg-zinc-300'
+                }`}
+              />
+            </button>
+          </div>
+
+          {/* 轻脆机械快门音效开关 */}
+          <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-black/40 px-3.5 py-2.5">
+            <div>
+              <p className="text-xs font-medium text-zinc-200">快门音效</p>
+              <p className="text-[11px] text-zinc-400">
+                拍照时播放轻脆机械快门声（同时支持蓝牙自拍杆遥控拍照）
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={nextShutterSound}
+              onClick={() => setNextShutterSound((prev) => !prev)}
+              className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
+                nextShutterSound ? 'bg-white' : 'bg-zinc-700'
+              }`}
+            >
+              <span
+                className={`block h-5 w-5 translate-y-0.5 rounded-full shadow transition-transform ${
+                  nextShutterSound
                     ? 'translate-x-5.5 bg-zinc-950'
                     : 'translate-x-0.5 bg-zinc-300'
                 }`}

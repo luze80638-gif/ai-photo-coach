@@ -3,6 +3,7 @@ import {
   buildCssFilterString,
   renderFilteredImageFromUrl,
 } from '../constants/filters.js'
+import { applyWatermarkToDataUrl } from '../utils/photoCapture.js'
 
 /**
  * 双标签「相册与后期修图」弹窗（v1.8.0）
@@ -15,6 +16,7 @@ export default function ComparisonModal({
   capturedPhotos = [],
   filters = [],
   beforeShot,
+  defaultWatermarkEnabled = false,
   onResetBaseline,
   onDownloadCollage,
   onDownloadEditedPhoto,
@@ -25,6 +27,10 @@ export default function ComparisonModal({
   )
   const [compareIdx, setCompareIdx] = useState(0)
   const [photoIdx, setPhotoIdx] = useState(0)
+  const [exportWithWatermark, setExportWithWatermark] = useState(() =>
+    Boolean(defaultWatermarkEnabled),
+  )
+  const [isExporting, setIsExporting] = useState(false)
 
   const safePhotoIdx = Math.min(photoIdx, Math.max(0, capturedPhotos.length - 1))
   const currentPhoto = capturedPhotos[safePhotoIdx] || null
@@ -282,23 +288,50 @@ export default function ComparisonModal({
           </div>
 
           <div
-            className="flex items-center justify-center gap-3 border-t border-white/10 px-4 pt-3"
+            className="flex items-center justify-center gap-2 border-t border-white/10 px-4 pt-3"
             style={{ paddingBottom: 'max(16px, env(safe-area-inset-bottom))' }}
           >
             {currentPhoto && (
-              <button
-                type="button"
-                disabled={isRendering || !renderedUrl}
-                onClick={() =>
-                  onDownloadEditedPhoto?.(
-                    renderedUrl || currentPhoto.rawUrl,
-                    selectedFilter?.name || '原图',
-                  )
-                }
-                className="w-full max-w-md rounded-full bg-white py-2.5 text-xs font-semibold text-zinc-950 active:scale-95 disabled:opacity-50"
-              >
-                下载当前滤镜成片（{selectedFilter?.name || '原图'}）
-              </button>
+              <div className="flex w-full max-w-md items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setExportWithWatermark((prev) => !prev)}
+                  className={`shrink-0 rounded-full border px-3.5 py-2.5 text-xs font-medium transition active:scale-95 ${
+                    exportWithWatermark
+                      ? 'border-white bg-white/15 text-white'
+                      : 'border-white/15 bg-white/[0.04] text-zinc-400'
+                  }`}
+                >
+                  {exportWithWatermark ? '水印 开' : '水印 关'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isRendering || isExporting || !renderedUrl}
+                  onClick={async () => {
+                    const baseUrl = renderedUrl || currentPhoto.rawUrl
+                    const filterName = selectedFilter?.name || '原图'
+                    if (!exportWithWatermark) {
+                      onDownloadEditedPhoto?.(baseUrl, filterName)
+                      return
+                    }
+                    setIsExporting(true)
+                    try {
+                      const stampedUrl = await applyWatermarkToDataUrl(baseUrl, {
+                        zoom: currentPhoto.zoom || 1,
+                        filterName,
+                      })
+                      onDownloadEditedPhoto?.(stampedUrl, filterName)
+                    } finally {
+                      setIsExporting(false)
+                    }
+                  }}
+                  className="flex-1 rounded-full bg-white py-2.5 text-xs font-semibold text-zinc-950 active:scale-95 disabled:opacity-50"
+                >
+                  {isExporting
+                    ? '正在合成镜语水印...'
+                    : `下载成片（${selectedFilter?.name || '原图'}）`}
+                </button>
+              </div>
             )}
           </div>
         </>

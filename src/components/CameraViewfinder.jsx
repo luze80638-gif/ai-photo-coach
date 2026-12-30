@@ -11,8 +11,10 @@ import {
   CAMERA_QUALITY_MODES,
   FRONT_FLASH_MODES,
   loadFrontFlashMode,
+  loadShutterSoundEnabled,
   loadWatermarkEnabled,
   saveFrontFlashMode,
+  saveShutterSoundEnabled,
   saveWatermarkEnabled,
 } from '../constants/cameraPreferences.js'
 import {
@@ -30,6 +32,7 @@ import {
 } from '../utils/glmClient.js'
 import {
   playCountdownBeep,
+  playShutterSound,
   speakDirectorScript,
   stopDirectorSpeech,
 } from '../utils/speech.js'
@@ -158,7 +161,9 @@ export default function CameraViewfinder({
   const isFrontCameraRef = useRef(false)
   const qualityModeRef = useRef(qualityMode)
   const watermarkEnabledRef = useRef(false)
+  const shutterSoundEnabledRef = useRef(true)
   const frontFlashModeRef = useRef('off')
+  const captureTriggerRef = useRef(null)
   const zoomRef = useRef(1)
   const digitalZoomRef = useRef(1)
   const aspectModeRef = useRef('full')
@@ -177,6 +182,9 @@ export default function CameraViewfinder({
   const [isDraggingExposure, setIsDraggingExposure] = useState(false)
   const [watermarkEnabled, setWatermarkEnabled] = useState(() =>
     loadWatermarkEnabled(),
+  )
+  const [shutterSoundEnabled, setShutterSoundEnabled] = useState(() =>
+    loadShutterSoundEnabled(),
   )
   const [frontFlashMode, setFrontFlashMode] = useState(() => loadFrontFlashMode())
   const [needsManualResume, setNeedsManualResume] = useState(false)
@@ -251,6 +259,7 @@ export default function CameraViewfinder({
   isFrontCameraRef.current = isFrontCamera
   qualityModeRef.current = qualityMode
   watermarkEnabledRef.current = watermarkEnabled
+  shutterSoundEnabledRef.current = shutterSoundEnabled
   frontFlashModeRef.current = frontFlashMode
   activeFilterRef.current = effectiveFilter
   filterIntensityRef.current = effectiveFilterIntensity
@@ -1283,12 +1292,14 @@ export default function CameraViewfinder({
     const savedLevel = saveLevelEnabled(nextConfig.levelEnabled)
     const savedEdgeVision = saveEdgeVisionEnabled(nextConfig.edgeVisionEnabled)
     const savedWatermark = saveWatermarkEnabled(nextConfig.watermarkEnabled)
+    const savedShutterSound = saveShutterSoundEnabled(nextConfig.shutterSoundEnabled)
     setApiConfig(saved)
     setCaptionMode(savedCaptionMode)
     setGridMode(savedGridMode)
     setLevelEnabled(savedLevel)
     setEdgeVisionEnabled(savedEdgeVision)
     setWatermarkEnabled(savedWatermark)
+    setShutterSoundEnabled(savedShutterSound)
     setAnalysisError(null)
 
     const qualityChanged =
@@ -1425,6 +1436,10 @@ export default function CameraViewfinder({
         }, 160)
       }
 
+      if (shutterSoundEnabledRef.current) {
+        playShutterSound()
+      }
+
       const filename = `jingyu-${formatTimestampPart()}.jpg`
       const usedFilter = activeFilterRef.current
       const usedIntensity = filterIntensityRef.current
@@ -1477,6 +1492,7 @@ export default function CameraViewfinder({
           isObjectUrl: Boolean(photo.rawBlob),
           initialFilterId: usedFilter?.id || 'original',
           initialIntensity: usedIntensity,
+          zoom: zoomRef.current,
           createdAt: Date.now(),
         }
         setCapturedPhotos((prev) => {
@@ -1580,6 +1596,39 @@ export default function CameraViewfinder({
       }
     }, 1000)
   }
+
+  captureTriggerRef.current = handleCapturePhoto
+
+  // 蓝牙自拍杆 / 键盘快门遥控监听（弹窗打开或输入框聚焦时自动屏蔽防误触）
+  useEffect(() => {
+    const handleRemoteKeyDown = (e) => {
+      if (
+        !isVideoReady ||
+        isSettingsOpen ||
+        isComparisonOpen ||
+        isFilterStudioOpen
+      ) {
+        return
+      }
+      const tag = (e.target?.tagName || '').toLowerCase()
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'button') {
+        return
+      }
+      if (
+        e.key === 'Enter' ||
+        e.key === ' ' ||
+        e.key === 'AudioVolumeUp' ||
+        e.key === 'AudioVolumeDown' ||
+        e.key === 'Camera'
+      ) {
+        e.preventDefault()
+        captureTriggerRef.current?.()
+      }
+    }
+
+    window.addEventListener('keydown', handleRemoteKeyDown)
+    return () => window.removeEventListener('keydown', handleRemoteKeyDown)
+  }, [isVideoReady, isSettingsOpen, isComparisonOpen, isFilterStudioOpen])
 
   // 四态防抖状态机 + 诊断结果 -> 哈苏极简单色状态文案与双环纯白快门反馈
   const statusInfo = (() => {
@@ -2492,6 +2541,7 @@ export default function CameraViewfinder({
           edgeVisionEnabled={edgeVisionEnabled}
           qualityMode={qualityMode}
           watermarkEnabled={watermarkEnabled}
+          shutterSoundEnabled={shutterSoundEnabled}
           onSave={handleSaveSettings}
           onClose={() => setIsSettingsOpen(false)}
         />
@@ -2504,6 +2554,7 @@ export default function CameraViewfinder({
           capturedPhotos={capturedPhotos}
           filters={allFilters}
           beforeShot={beforeShot}
+          defaultWatermarkEnabled={watermarkEnabled}
           onResetBaseline={handleResetBaseline}
           onDownloadCollage={handleDownloadCollage}
           onDownloadEditedPhoto={handleDownloadEditedPhoto}

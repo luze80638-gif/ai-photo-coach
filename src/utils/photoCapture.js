@@ -158,6 +158,34 @@ async function composeBottomWatermarkCanvas(photoCanvas, watermark = {}) {
   return out
 }
 
+/**
+ * 供「拍后换滤镜」导出复用：在任意成片 DataURL 底部合成斜体「镜语」参数水印
+ */
+export async function applyWatermarkToDataUrl(imageDataUrl, watermark = {}) {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = async () => {
+      try {
+        const base = document.createElement('canvas')
+        base.width = img.naturalWidth
+        base.height = img.naturalHeight
+        const ctx = base.getContext('2d')
+        if (!ctx) {
+          resolve(imageDataUrl)
+          return
+        }
+        ctx.drawImage(img, 0, 0)
+        const stamped = await composeBottomWatermarkCanvas(base, watermark)
+        resolve(stamped.toDataURL('image/jpeg', 0.95))
+      } catch (err) {
+        reject(err)
+      }
+    }
+    img.onerror = () => resolve(imageDataUrl)
+    img.src = imageDataUrl
+  })
+}
+
 async function renderSourcePairToJpeg(
   source,
   srcW,

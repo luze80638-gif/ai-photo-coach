@@ -130,6 +130,52 @@ export function playCountdownBeep(isFinal = false) {
   }
 }
 
+/**
+ * 合成轻脆机械快门声（Web Audio 极短双脉冲滤波噪声 + 轻柔机震声，零外部音频依赖）
+ */
+export function playShutterSound() {
+  if (typeof document !== 'undefined' && document.hidden) return
+  try {
+    const ctx = getAudioContext()
+    if (!ctx) return
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {})
+    }
+
+    const now = ctx.currentTime
+    const sampleRate = ctx.sampleRate || 44100
+    const burstLen = Math.floor(sampleRate * 0.045)
+    const buffer = ctx.createBuffer(1, burstLen, sampleRate)
+    const data = buffer.getChannelData(0)
+    for (let i = 0; i < burstLen; i++) {
+      const env = Math.exp(-i / (burstLen * 0.22))
+      data[i] = (Math.random() * 2 - 1) * env
+    }
+
+    // 前帘轻脆声 + 0.032s 后帘回弹声
+    ;[0, 0.032].forEach((offset, idx) => {
+      const src = ctx.createBufferSource()
+      src.buffer = buffer
+
+      const filter = ctx.createBiquadFilter()
+      filter.type = 'bandpass'
+      filter.frequency.setValueAtTime(idx === 0 ? 2200 : 1550, now + offset)
+      filter.Q.setValueAtTime(1.4, now + offset)
+
+      const gain = ctx.createGain()
+      gain.gain.setValueAtTime(idx === 0 ? 0.22 : 0.15, now + offset)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.044)
+
+      src.connect(filter)
+      filter.connect(gain)
+      gain.connect(ctx.destination)
+      src.start(now + offset)
+    })
+  } catch {
+    // 非阻塞
+  }
+}
+
 function clearTimers() {
   if (fallbackTimerId) {
     window.clearTimeout(fallbackTimerId)

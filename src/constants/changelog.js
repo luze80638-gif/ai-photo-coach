@@ -2,10 +2,20 @@
  * 应用版本号与更新公告配置（每次 Git 迭代同步更新）
  */
 
-export const APP_VERSION = 'v2.1.2'
+export const APP_VERSION = 'v2.1.3'
 export const LAST_SEEN_VERSION_KEY = 'ai_photo_coach_last_seen_version_v1'
 
 export const CHANGELOG = [
+  {
+    version: 'v2.1.3',
+    date: '2026-12-31',
+    title: '修复荣耀等国产自带浏览器样式白屏问题',
+    highlights: [
+      '新增 Vite 老内核浏览器 CSS 自动降级编译层：打包时自动展平 Tailwind v4 的 @layer，并将 oklch() 色彩、逻辑属性、dvh 与独立 translate 向下兼容至 Chrome 70 / Safari 13',
+      '彻底解决荣耀自带浏览器等较老 Chromium 内核打开页面变“白底无样式裸网页”的兼容性问题',
+      '在入口 HTML 内联暗夜兜底底色，避免任何手机打开首屏闪白',
+    ],
+  },
   {
     version: 'v2.1.2',
     date: '2026-12-31',

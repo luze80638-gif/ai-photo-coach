@@ -1,16 +1,32 @@
 @import "tailwindcss";
 
+/* 向下兼容老内核国产浏览器（如荣耀/华为/vivo自带浏览器 Chromium < 99）：显式初始化 Tailwind v4 关键变量与视口高度回退 */
+*,
+::before,
+::after {
+  --tw-border-style: solid;
+  --tw-translate-x: 0;
+  --tw-translate-y: 0;
+  --tw-shadow: 0 0 #0000;
+  --tw-inset-shadow: 0 0 #0000;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-inset-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+}
+
 @layer base {
   html,
   body,
   #root {
     width: 100%;
+    height: 100vh;
     height: 100dvh;
     margin: 0;
     padding: 0;
     overflow: hidden;
     overscroll-behavior: none;
-    background-color: #000000;
+    background-color: #050507;
+    color: #fafafa;
     -webkit-tap-highlight-color: transparent;
     -webkit-touch-callout: none;
   }

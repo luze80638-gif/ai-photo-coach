@@ -1,4 +1,5 @@
 import { ASPECT_MODES } from './aspectRatio.js'
+import { getSceneModeById } from '../constants/sceneModes.js'
 
 /**
  * 端侧零延迟视觉分析算法（像素光影/逆光/清晰度 + MediaPipe 33 点人体骨骼解析）
@@ -273,44 +274,123 @@ export function extractPoseMetrics(landmarks) {
 }
 
 /**
- * 根据端侧像素光影 + MediaPipe 骨骼关键点生成最高优先级的零延迟本地预警
+ * 根据端侧像素光影 + MediaPipe 骨骼关键点 + 当前拍摄场景生成最高优先级的零延迟本地预警
  */
-export function selectEdgeWarning({ lighting, pose, isFrontCamera = false }) {
-  if (!isFrontCamera && pose?.hasPerson && pose.isAnkleNearBottom) {
+export function selectEdgeWarning({
+  lighting,
+  pose,
+  isFrontCamera = false,
+  sceneMode = 'daily',
+}) {
+  const scene = getSceneModeById(sceneMode)
+
+  if (!isFrontCamera && pose?.hasPerson && pose.isAnkleNearBottom && scene.id !== 'group') {
     return {
       code: 'ankle_cut',
-      text: '🦶 脚踝快被切掉了，往后退半步或压低镜头',
+      text: '脚踝快被切掉了 · 往后退半步或压低镜头',
+    }
+  }
+  if (scene.prioritizeSharpness && lighting?.isBlurry) {
+    return {
+      code: 'night_blur',
+      text: '夜景略模糊 · 双手稳住或开启补光灯',
     }
   }
   if (lighting?.isBacklit) {
-    return {
-      code: 'backlit',
-      text: '☀️ 逆光脸偏暗，可上滑小太阳或换角度',
+    // 逆光氛围模式下允许适度剪影与暗调，仅在人脸极暗看不清时提醒
+    if (!scene.relaxBacklightWarning || lighting.subjectLuma < 48) {
+      return {
+        code: 'backlit',
+        text: '逆光脸偏暗 · 可上滑小太阳或微调角度',
+      }
     }
   }
   if (pose?.hasPerson && pose.isHeadClipped) {
     return {
       code: 'head_clipped',
-      text: '📏 头顶太贴边，镜头稍微上抬留点空间',
+      text: '头顶太贴边 · 镜头稍微上抬留出呼吸感',
     }
   }
   if (lighting?.isOverexposed) {
     return {
       code: 'overexposed',
-      text: '☀️ 画面偏亮过曝，可下滑小太阳压暗高光',
+      text: '画面偏亮过曝 · 可下滑小太阳压暗高光',
     }
   }
   if (lighting?.isTooDark) {
     return {
       code: 'too_dark',
-      text: '🌙 环境偏暗易糊片，建议朝向光源或提亮',
+      text:
+        scene.id === 'night'
+          ? '夜景光线偏暗 · 请面向橱窗/路灯或开补光'
+          : '环境偏暗易糊片 · 建议朝向光源或提亮',
     }
   }
   return null
 }
 
 /**
- * 将端侧传感器 + 像素光影 + 人体关键点汇总为精炼的中文端云协同描述（喂给 GLM 视觉模型）
+ * 端云协同防虚高扣分校准（防止视觉大模型当“老好人”在存在硬伤时乱给 85+ 高分）
+ */
+export function computeEdgeScoreCalibration({
+  lighting,
+  pose,
+  rollDeg,
+  isFrontCamera = false,
+  sceneMode = 'daily',
+}) {
+  const scene = getSceneModeById(sceneMode)
+  let penalty = 0
+  let hasSevereDefect = false
+
+  if (typeof rollDeg === 'number' && Number.isFinite(rollDeg)) {
+    const absRoll = Math.abs(rollDeg)
+    if (absRoll >= 8) {
+      penalty += 12
+      hasSevereDefect = true
+    } else if (absRoll >= 5) {
+      penalty += 6
+    }
+  }
+
+  if (pose?.hasPerson) {
+    if (!isFrontCamera && pose.isAnkleNearBottom && scene.id !== 'group') {
+      penalty += scene.strictFootSafety ? 16 : 10
+      hasSevereDefect = true
+    }
+    if (pose.isHeadClipped) {
+      penalty += 12
+      hasSevereDefect = true
+    }
+  }
+
+  if (lighting) {
+    if (lighting.isBacklit && (!scene.relaxBacklightWarning || lighting.subjectLuma < 48)) {
+      penalty += 12
+      hasSevereDefect = true
+    }
+    if (lighting.isOverexposed) {
+      penalty += 10
+      hasSevereDefect = true
+    }
+    if (lighting.isTooDark) {
+      penalty += scene.id === 'night' ? 6 : 10
+    }
+    if (lighting.isBlurry) {
+      penalty += scene.prioritizeSharpness ? 14 : 8
+      if (scene.prioritizeSharpness) hasSevereDefect = true
+    }
+  }
+
+  return {
+    penalty: Math.min(35, penalty),
+    hasSevereDefect,
+    edgeDetectedPerson: pose ? Boolean(pose.hasPerson) : null,
+  }
+}
+
+/**
+ * 将端侧传感器 + 像素光影 + 人体关键点 + 拍摄场景汇总为端云协同描述（喂给 GLM 视觉模型）
  */
 export function formatEdgeTelemetryForGLM({
   tiltInfo,
@@ -320,12 +400,15 @@ export function formatEdgeTelemetryForGLM({
   lighting,
   pose,
   poseTemplate = null,
+  sceneMode = 'daily',
   isFrontCamera = false,
 }) {
+  const scene = getSceneModeById(sceneMode)
   const parts = [
     isFrontCamera
       ? '【前置自拍模式】用户正使用前置摄像头自拍（画面已镜像，左右方向与用户所见一致）'
       : '【后置拍摄模式】',
+    scene.promptFocus,
   ]
 
   if (tiltInfo && !isFrontCamera) {
@@ -360,7 +443,9 @@ export function formatEdgeTelemetryForGLM({
     }
     parts.push(poseBits.join('，'))
   } else if (pose && pose.hasPerson === false) {
-    parts.push('端侧关键点暂未清晰锁定完整人物，请结合画面判断主体位置')
+    parts.push(
+      '【重要警告】端侧人体骨骼模型未检测到真实人物！请先严格肉眼确认画面中到底有没有真实人像；如果只是电脑屏幕、桌面、键盘、天花板或杂物，必须输出 has_person: false 且给 30 分以下，严禁夸奖构图！',
+    )
   }
 
   if (lighting) {

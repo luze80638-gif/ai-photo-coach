@@ -7,6 +7,7 @@
  */
 
 const DEFAULT_UPSTREAM_URL = 'https://open.bigmodel.cn/api/paas/v4/chat/completions'
+const ALLOWED_FREE_MODELS = new Set(['glm-4v-flash', 'glm-4.6v-flash'])
 
 function jsonResponse(payload, status = 200) {
   return new Response(JSON.stringify(payload), {
@@ -35,20 +36,21 @@ export async function onRequestPost(context) {
 
   const incomingAuth = (request.headers.get('Authorization') || '').trim()
   const serverKey = (env.GLM_API_KEY || env.VITE_API_KEY || '').trim()
-
-  const authHeader =
+  const usingCustomUserKey =
     incomingAuth && incomingAuth.toLowerCase().startsWith('bearer ') && incomingAuth.length > 10
-      ? incomingAuth
-      : serverKey
-        ? `Bearer ${serverKey}`
-        : ''
+
+  const authHeader = usingCustomUserKey
+    ? incomingAuth
+    : serverKey
+      ? `Bearer ${serverKey}`
+      : ''
 
   if (!authHeader) {
     return jsonResponse(
       {
         error: {
           message:
-            '服务端未配置 GLM_API_KEY，请在 EdgeOne Pages 环境变量或页面设置中填入智谱 API Key。',
+            '服务端未配置 GLM_API_KEY，请在 Cloudflare Pages 环境变量或页面设置中填入智谱 API Key。',
         },
       },
       401,
@@ -60,6 +62,27 @@ export async function onRequestPost(context) {
     rawBody = await request.text()
   } catch {
     return jsonResponse({ error: { message: '无法读取请求内容' } }, 400)
+  }
+
+  // 安全白名单锁：走内置云端免费通道时，强制仅允许免费 Flash 视觉模型，100% 杜绝误调付费模型
+  if (!usingCustomUserKey) {
+    try {
+      const parsedBody = JSON.parse(rawBody)
+      const requestedModel = String(parsedBody?.model || '').trim()
+      if (!ALLOWED_FREE_MODELS.has(requestedModel)) {
+        return jsonResponse(
+          {
+            error: {
+              message:
+                '内置免费服务仅开放免费 Flash 视觉模型（glm-4.6v-flash / glm-4v-flash）；如需调用其他模型请在设置中填写个人 API Key。',
+            },
+          },
+          403,
+        )
+      }
+    } catch {
+      return jsonResponse({ error: { message: '请求 JSON 格式无效' } }, 400)
+    }
   }
 
   const upstreamUrl = (env.GLM_API_URL || DEFAULT_UPSTREAM_URL).trim()

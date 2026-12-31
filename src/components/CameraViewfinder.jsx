@@ -18,6 +18,12 @@ import {
   saveWatermarkEnabled,
 } from '../constants/cameraPreferences.js'
 import {
+  SCENE_MODES,
+  getSceneModeById,
+  loadSceneMode,
+  saveSceneMode,
+} from '../constants/sceneModes.js'
+import {
   loadEdgeVisionEnabled,
   saveEdgeVisionEnabled,
   useEdgeVision,
@@ -216,6 +222,7 @@ export default function CameraViewfinder({
   const [isExtractingPose, setIsExtractingPose] = useState(false)
   const [isPosePickerOpen, setIsPosePickerOpen] = useState(false)
   const [isToolDrawerOpen, setIsToolDrawerOpen] = useState(false)
+  const [sceneMode, setSceneMode] = useState(() => loadSceneMode())
 
   // v1.8.0：实时人像滤镜 + 自定义调色工坊 + 拍后无损底片相册
   const [customFilters, setCustomFilters] = useState(() => loadCustomFilters())
@@ -863,8 +870,13 @@ export default function CameraViewfinder({
     }
   }, [stream, attemptCameraResume])
 
-  // Stage 2 升级：端侧零延迟视觉预检（像素光影 + 自托管 MediaPipe 33 点人体关键点）
-  const { poseEngineStatus, edgeWarning, buildTelemetryForGLM } = useEdgeVision({
+  // Stage 2 升级：端侧零延迟视觉预检（像素光影 + 自托管 MediaPipe 33 点人体关键点 + 场景联动）
+  const {
+    poseEngineStatus,
+    edgeWarning,
+    buildTelemetryForGLM,
+    getEdgeCalibration,
+  } = useEdgeVision({
     enabled: isVideoReady && edgeVisionEnabled,
     paused:
       isPageHidden ||
@@ -874,6 +886,7 @@ export default function CameraViewfinder({
       countdownLeft !== null ||
       isSwitchingCamera,
     isFrontCamera,
+    sceneMode,
     videoRef,
     digitalZoomRef,
     aspectModeRef,
@@ -966,7 +979,7 @@ export default function CameraViewfinder({
         })
         setLastFrameKB(frame.sizeKB)
 
-        // 2. 调用智谱免费 GLM 视觉模型（端云协同 + 环境感知 + 多轮连贯记忆 + 前置自拍适配）
+        // 2. 调用智谱免费 GLM 视觉模型（端云协同 + 场景模式 + 严格评分校准 + 多轮连贯记忆）
         const tiltInfo = getTiltInfo()
         const edgeTelemetry = buildTelemetryForGLM({
           tiltInfo,
@@ -974,6 +987,12 @@ export default function CameraViewfinder({
           zoom,
           aspectMode: aspectModeRef.current,
           poseTemplate: activePoseTemplate,
+          sceneMode,
+          isFront: isFrontCameraRef.current,
+        })
+        const edgeCalibration = getEdgeCalibration({
+          rollDeg: rollAngleRef.current,
+          sceneMode,
           isFront: isFrontCameraRef.current,
         })
 
@@ -982,6 +1001,7 @@ export default function CameraViewfinder({
           apiConfig,
           tiltInfo,
           edgeTelemetry,
+          edgeCalibration,
           recentHistory: recentHistoryRef.current,
         })
 
@@ -1051,7 +1071,9 @@ export default function CameraViewfinder({
       getTiltInfo,
       edgeVisionEnabled,
       activePoseTemplate,
+      sceneMode,
       buildTelemetryForGLM,
+      getEdgeCalibration,
       rollAngleRef,
       zoom,
       enterCooldownSpeaking,
@@ -1074,6 +1096,14 @@ export default function CameraViewfinder({
       }
       return next
     })
+  }
+
+  const handleSelectSceneMode = (nextSceneId) => {
+    const saved = saveSceneMode(nextSceneId)
+    setSceneMode(saved)
+    recentHistoryRef.current = []
+    const cfg = getSceneModeById(saved)
+    showToast(`场景：${cfg.label} · ${cfg.desc}`)
   }
 
   const handleToggleAutoMode = () => {
@@ -1694,6 +1724,14 @@ export default function CameraViewfinder({
       }
     }
 
+    if (analysisResult?.has_person === false) {
+      return {
+        label: '暂无人物',
+        dotClass: 'bg-white/45',
+        shutterRingClass: resultRingClass,
+      }
+    }
+
     if (analysisResult?.status === 'ready_to_shoot') {
       return {
         label: '构图极佳',
@@ -1708,6 +1746,12 @@ export default function CameraViewfinder({
       shutterRingClass: resultRingClass,
     }
   })()
+
+  const activeSceneConfig = getSceneModeById(sceneMode)
+  const displayStatusLabel =
+    sceneMode !== 'daily'
+      ? `${activeSceneConfig.shortLabel} · ${statusInfo.label}`
+      : statusInfo.label
 
   const scoreBadgeClass =
     analysisResult != null && analysisResult.score >= 80
@@ -1921,7 +1965,7 @@ export default function CameraViewfinder({
           >
             <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusInfo.dotClass}`} />
             <span className="truncate text-xs font-light tracking-wide text-white/90">
-              {statusInfo.label}
+              {displayStatusLabel}
             </span>
             <span className="h-2.5 w-px shrink-0 bg-white/20" />
             <span className={`shrink-0 text-xs font-medium tabular-nums ${scoreBadgeClass}`}>
@@ -2005,12 +2049,43 @@ export default function CameraViewfinder({
           </div>
         </div>
 
-        {/* 可折叠极简纯黑白工具抽屉（点右上角 ⋯ 展开，轻点取景画面自动收起） */}
+        {/* 可折叠极简纯黑白工具抽屉（点右上角 ⋯ 展开，含 5 档拍摄场景 + 常用相机工具） */}
         {isToolDrawerOpen && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className="pointer-events-auto w-full max-w-sm rounded-2xl border border-white/12 bg-[#0a0a0d]/82 p-2.5 shadow-2xl backdrop-blur-xl"
+            className="pointer-events-auto w-full max-w-sm space-y-2.5 rounded-2xl border border-white/12 bg-[#0a0a0d]/85 p-2.5 shadow-2xl backdrop-blur-xl"
           >
+            {/* 第一行：5 档拍摄场景模式切换（端云协同联动 AI 导演） */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between px-1 text-[10px]">
+                <span className="text-white/55">拍摄场景</span>
+                <span className="truncate text-white/75">
+                  {activeSceneConfig.label} · {activeSceneConfig.desc}
+                </span>
+              </div>
+              <div className="grid grid-cols-5 gap-1 text-[11px]">
+                {SCENE_MODES.map((s) => {
+                  const active = s.id === sceneMode
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => handleSelectSceneMode(s.id)}
+                      className={`rounded-xl py-1.5 transition active:scale-95 ${
+                        active
+                          ? 'bg-white font-medium text-[#050507]'
+                          : 'bg-white/[0.05] font-light text-white/65 hover:text-white'
+                      }`}
+                    >
+                      {s.shortLabel}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="h-px bg-white/10" />
+
             <div className="grid grid-cols-4 gap-1.5 text-[11px]">
               <button
                 type="button"

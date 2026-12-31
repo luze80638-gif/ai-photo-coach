@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { computeCroppedSourceRect } from '../utils/aspectRatio.js'
 import {
   analyzeCanvasLightingAndSharpness,
+  computeEdgeScoreCalibration,
   extractPoseMetrics,
   formatEdgeTelemetryForGLM,
   selectEdgeWarning,
@@ -89,6 +90,7 @@ export function useEdgeVision({
   enabled,
   paused,
   isFrontCamera = false,
+  sceneMode = 'daily',
   videoRef,
   digitalZoomRef,
   aspectModeRef,
@@ -214,6 +216,7 @@ export function useEdgeVision({
           lighting: lightingMetrics,
           pose: poseMetrics,
           isFrontCamera,
+          sceneMode,
         })
         const nextCode = candidate?.code || null
 
@@ -243,6 +246,7 @@ export function useEdgeVision({
     enabled,
     paused,
     isFrontCamera,
+    sceneMode,
     videoRef,
     digitalZoomRef,
     aspectModeRef,
@@ -250,10 +254,18 @@ export function useEdgeVision({
   ])
 
   /**
-   * 供 GLM 诊断调用：将最新端侧光影 + 人体关键点 + 陀螺仪数据拼成结构化端云协同描述
+   * 供 GLM 诊断调用：将最新端侧光影 + 人体关键点 + 陀螺仪 + 拍摄场景拼成结构化端云协同描述
    */
   const buildTelemetryForGLM = useCallback(
-    ({ tiltInfo, rollDeg, zoom, aspectMode, poseTemplate = null, isFront = false }) => {
+    ({
+      tiltInfo,
+      rollDeg,
+      zoom,
+      aspectMode,
+      poseTemplate = null,
+      sceneMode: activeScene = 'daily',
+      isFront = false,
+    }) => {
       const snap = latestMetricsRef.current
       const isFresh = Date.now() - snap.updatedAt < 4000
       return formatEdgeTelemetryForGLM({
@@ -264,7 +276,24 @@ export function useEdgeVision({
         lighting: isFresh ? snap.lighting : null,
         pose: isFresh ? snap.pose : null,
         poseTemplate,
+        sceneMode: activeScene,
         isFrontCamera: isFront,
+      })
+    },
+    [],
+  )
+
+  const getEdgeCalibration = useCallback(
+    ({ rollDeg, sceneMode: activeScene = 'daily', isFront = false }) => {
+      const snap = latestMetricsRef.current
+      const isFresh = Date.now() - snap.updatedAt < 4000
+      if (!isFresh) return null
+      return computeEdgeScoreCalibration({
+        lighting: snap.lighting,
+        pose: snap.pose,
+        rollDeg,
+        isFrontCamera: isFront,
+        sceneMode: activeScene,
       })
     },
     [],
@@ -274,5 +303,6 @@ export function useEdgeVision({
     poseEngineStatus,
     edgeWarning,
     buildTelemetryForGLM,
+    getEdgeCalibration,
   }
 }

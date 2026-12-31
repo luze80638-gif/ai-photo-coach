@@ -17,12 +17,13 @@
   - 本地开发密钥存放在 `.env.local`（已被 `.gitignore` 严格忽略，不入库）
 
 ## 3. 核心目录结构
-- `functions/api/glm.js`：云端同源代理函数（保护 API Key + 消除移动端 CORS）
+- `functions/api/glm.js`：云端同源代理函数（保护 API Key + 消除移动端 CORS + 内置免费 Flash 模型白名单安全锁）
 - `public/mediapipe/`：自托管 MediaPipe WASM 运行时与 `pose_landmarker_lite.task`（配合 `public/_headers` 强缓存，国内免 Google CDN）
 - `public/brand/`：「镜语 · Jingyu」定制斜体行楷透明底品牌艺术字（深底白字 `jingyu-wordmark-light.png` + 白边水印深色 `jingyu-wordmark-dark.png`）
 - `public/icons/`：纯黑丝绒底斜体「镜语」PWA 专属桌面图标与 Favicon（`icon-192.png` / `icon-512.png` / `apple-touch-icon.png`）
 - `public/poses/`：6 款精绘轻颜风极简时尚白描透明底高清 PNG（单张 29–62 KB，模块化可随时替换扩充）
-- `src/constants/changelog.js`：统一版本号（当前 `v2.1.3`）、启动页更新公告及开源/学术参考致谢记录
+- `src/constants/changelog.js`：统一版本号（当前 `v2.2.0`）、启动页更新公告及开源/学术参考致谢记录
+- `src/constants/sceneModes.js`：5 档拍摄场景模式配置（日常人像/全身显高/逆光氛围/夜景人像/多人合照）与端云协同规则联动
 - `src/constants/cameraPreferences.js`：三档画质/分辨率预设（4K/1080p/720p）、极简底部参数水印与前置屏幕补光偏好持久化
 - `src/constants/filters.js`：内置 7 款人像滤镜 + 自定义调色配方 `localStorage` 持久化 + 统一预览/Canvas/拍后重渲染引擎
 - `src/constants/poseTemplates.js`：6 款轻颜风透明底白描人像预设配置 + 用户导入自定义姿势（最多 6 个）及透明度/缩放/模式持久化

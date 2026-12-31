@@ -70,6 +70,9 @@ export default function SettingsModal({
     shutterSoundEnabled !== undefined ? Boolean(shutterSoundEnabled) : true,
   )
   const [showKey, setShowKey] = useState(false)
+  const [showAdvancedApi, setShowAdvancedApi] = useState(() =>
+    Boolean(!import.meta.env.PROD || (config.apiKey || '').trim()),
+  )
 
   const handleSubmit = (e) => {
     e.preventDefault()
@@ -122,7 +125,7 @@ export default function SettingsModal({
             </div>
             <p className="mt-0.5 text-[11px] text-zinc-400">
               {import.meta.env.PROD
-                ? '公网部署已配置云端 Key 时可留空，填写则优先使用自定义 Key'
+                ? '已内置免费 AI 导演服务，无需填写密钥即可直接使用'
                 : '默认接入智谱 AI 免费视觉模型，Key 仅保存于本机浏览器'}
             </p>
           </div>
@@ -336,88 +339,115 @@ export default function SettingsModal({
             </div>
           </div>
 
-          {/* API Key */}
-          <div>
-            <label className="mb-1.5 flex items-center justify-between text-xs font-medium text-zinc-200">
-              <span>智谱 API Key</span>
-              <span className="text-[11px] font-normal text-zinc-400">
-                open.bigmodel.cn 免费获取
+          {/* 高级：自定义 AI 接口（公网已内置免费服务，默认折叠不干扰普通用户） */}
+          <div className="rounded-2xl border border-white/10 bg-black/35">
+            <button
+              type="button"
+              onClick={() => setShowAdvancedApi((prev) => !prev)}
+              className="flex w-full items-center justify-between px-3.5 py-2.5 text-left"
+            >
+              <div>
+                <p className="text-xs font-medium text-zinc-200">
+                  高级：自定义 AI 模型与密钥
+                </p>
+                <p className="text-[11px] text-zinc-400">
+                  {apiKey.trim()
+                    ? '当前使用你自定义的 API Key'
+                    : '已内置免费服务，留空即可直接用'}
+                </p>
+              </div>
+              <span className="text-xs text-zinc-400">
+                {showAdvancedApi ? '收起 ▲' : '展开 ▼'}
               </span>
-            </label>
-            <div className="relative">
-              <input
-                type={showKey ? 'text' : 'password'}
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder="粘贴你的智谱 API Key"
-                autoComplete="off"
-                spellCheck={false}
-                className="w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2.5 pr-14 text-sm text-white placeholder-zinc-500 outline-none focus:border-sky-400"
-              />
-              <button
-                type="button"
-                onClick={() => setShowKey((prev) => !prev)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg px-2 py-1 text-[11px] text-zinc-300 hover:text-white"
-              >
-                {showKey ? '隐藏' : '显示'}
-              </button>
-            </div>
-          </div>
+            </button>
 
-          {/* 免费 GLM 模型快捷选择 */}
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-zinc-200">
-              视觉模型（免费 Flash 系列）
-            </label>
-            <div className="mb-2 flex flex-wrap gap-2">
-              {FREE_GLM_MODELS.map((item) => {
-                const active = model === item.id
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setModel(item.id)}
-                    className={`rounded-full border px-3 py-1 text-[11px] transition ${
-                      active
-                        ? 'border-white bg-white text-zinc-950 font-medium'
-                        : 'border-white/15 bg-white/5 text-zinc-300'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                )
-              })}
-            </div>
-            <input
-              type="text"
-              value={model}
-              onChange={(e) => setModel(e.target.value)}
-              placeholder="glm-4v-flash"
-              className="w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-sky-400"
-            />
-          </div>
+            {showAdvancedApi && (
+              <div className="space-y-3 border-t border-white/10 px-3.5 pb-3.5 pt-3">
+                {/* API Key */}
+                <div>
+                  <label className="mb-1.5 flex items-center justify-between text-xs font-medium text-zinc-200">
+                    <span>自定义智谱 API Key（可选）</span>
+                    <span className="text-[11px] font-normal text-zinc-400">
+                      留空默认免费
+                    </span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showKey ? 'text' : 'password'}
+                      value={apiKey}
+                      onChange={(e) => setApiKey(e.target.value)}
+                      placeholder="留空即可直接使用内置免费 AI 导演"
+                      autoComplete="off"
+                      spellCheck={false}
+                      className="w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2.5 pr-14 text-sm text-white placeholder-zinc-500 outline-none focus:border-white/50"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowKey((prev) => !prev)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg px-2 py-1 text-[11px] text-zinc-300 hover:text-white"
+                    >
+                      {showKey ? '隐藏' : '显示'}
+                    </button>
+                  </div>
+                </div>
 
-          {/* API URL */}
-          <div>
-            <div className="mb-1.5 flex items-center justify-between">
-              <label className="text-xs font-medium text-zinc-200">
-                API 接口地址（OpenAI 兼容）
-              </label>
-              <button
-                type="button"
-                onClick={handleReset}
-                className="text-[11px] text-zinc-300 underline underline-offset-2 hover:text-white"
-              >
-                恢复默认
-              </button>
-            </div>
-            <input
-              type="url"
-              value={apiUrl}
-              onChange={(e) => setApiUrl(e.target.value)}
-              placeholder={DEFAULT_API_URL}
-              className="w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-sky-400"
-            />
+                {/* 免费 GLM 模型快捷选择 */}
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-zinc-200">
+                    视觉模型（免费 Flash 系列）
+                  </label>
+                  <div className="mb-2 flex flex-wrap gap-2">
+                    {FREE_GLM_MODELS.map((item) => {
+                      const active = model === item.id
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setModel(item.id)}
+                          className={`rounded-full border px-3 py-1 text-[11px] transition ${
+                            active
+                              ? 'border-white bg-white text-zinc-950 font-medium'
+                              : 'border-white/15 bg-white/5 text-zinc-300'
+                          }`}
+                        >
+                          {item.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <input
+                    type="text"
+                    value={model}
+                    onChange={(e) => setModel(e.target.value)}
+                    placeholder="glm-4.6v-flash"
+                    className="w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-white/50"
+                  />
+                </div>
+
+                {/* API URL */}
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <label className="text-xs font-medium text-zinc-200">
+                      API 接口地址（OpenAI 兼容）
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleReset}
+                      className="text-[11px] text-zinc-300 underline underline-offset-2 hover:text-white"
+                    >
+                      恢复默认
+                    </button>
+                  </div>
+                  <input
+                    type="url"
+                    value={apiUrl}
+                    onChange={(e) => setApiUrl(e.target.value)}
+                    placeholder={DEFAULT_API_URL}
+                    className="w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-white/50"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="flex gap-2.5 pt-1">

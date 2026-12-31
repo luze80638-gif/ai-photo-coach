@@ -2,10 +2,20 @@
  * 应用版本号与更新公告配置（每次 Git 迭代同步更新）
  */
 
-export const APP_VERSION = 'v2.1.3'
+export const APP_VERSION = 'v2.2.0'
 export const LAST_SEEN_VERSION_KEY = 'ai_photo_coach_last_seen_version_v1'
 
 export const CHANGELOG = [
+  {
+    version: 'v2.2.0',
+    date: '2026-12-31',
+    title: '5 档拍摄场景模式 & 严谨防虚高 AI 评分上线',
+    highlights: [
+      '新增 5 档拍摄场景（日常人像 / 全身显高 / 逆光氛围 / 夜景人像 / 多人合照）：点取景器右上角「⋯」即可一键切换，自动联动端侧预警与云端 AI 导演评判重点',
+      '彻底修复“对着电脑/空墙拍也给高分”的老好人打分问题：新增无人像严格熔断（无人物主体强制 ≤ 30 分）、严苛五档评分标尺与端云硬伤扣分校准，默认升级至免费新版 glm-4.6v-flash',
+      '云端免费通道新增白名单安全锁（仅放行免费 Flash 模型，100% 永不产生费用），设置页将自定义 API 密钥折叠为高级可选项，普通用户留空即可免费直连',
+    ],
+  },
   {
     version: 'v2.1.3',
     date: '2026-12-31',

@@ -7,8 +7,8 @@ import {
 } from '../constants/changelog.js'
 
 /**
- * 「镜语 · Jingyu」哈苏极简黑白启动页（v2.1.2）
- * - 纯粹暗夜单色美学（#050507 + #fafafa），大面积呼吸留白托起斜体行楷签名艺术字
+ * 哈苏极简黑白启动页
+ * - 纯粹暗夜单色美学（#050507 + #fafafa），大面积呼吸留白托起极简光学取景框徽标
  * - 底部一行克制入口提供「更新日志与开源致谢」及「安装到桌面」两步指引（已从主屏幕打开时自动隐藏安装入口）
  */
 
@@ -81,13 +81,13 @@ export default function LaunchScreen({ isStarting, errorMessage, onStart }) {
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_42%,rgba(255,255,255,0.06)_0%,rgba(5,5,7,0)_60%)]"
       />
 
-      {/* 顶部极简单行：左品牌拼音 / 右版本号 */}
+      {/* 顶部极简单行：左英文副标 / 右版本号 */}
       <header
         className="relative z-10 flex w-full max-w-sm items-center justify-between"
         style={{ paddingTop: 'max(6px, env(safe-area-inset-top))' }}
       >
         <span className="text-[11px] font-light tracking-[0.28em] text-white/55">
-          JINGYU
+          AI PHOTO COACH
         </span>
         <button
           type="button"
@@ -104,15 +104,31 @@ export default function LaunchScreen({ isStarting, errorMessage, onStart }) {
         </button>
       </header>
 
-      {/* 中央美术馆留白主视觉：斜体行楷「镜语」艺术字 + 极简启动键 */}
+      {/* 中央美术馆留白主视觉：极简光学取景框徽标 + 纤细标题 + 极简启动键 */}
       <section className="relative z-10 my-auto flex w-full max-w-sm flex-col items-center text-center">
-        <img
-          src="/brand/jingyu-wordmark-light.png"
-          alt="镜语 Jingyu"
-          draggable={false}
-          className="h-28 w-auto object-contain drop-shadow-[0_6px_28px_rgba(255,255,255,0.16)]"
-        />
-        <h1 className="sr-only">镜语 · AI 实时人像摄影导演</h1>
+        <svg
+          width="68"
+          height="68"
+          viewBox="0 0 64 64"
+          fill="none"
+          aria-hidden="true"
+          className="drop-shadow-[0_6px_28px_rgba(255,255,255,0.16)]"
+        >
+          <path
+            d="M12 22V12H22M42 12H52V22M52 42V52H42M22 52H12V42"
+            stroke="#FAFAFA"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity="0.9"
+          />
+          <circle cx="32" cy="32" r="12" stroke="#FAFAFA" strokeWidth="1.5" />
+          <circle cx="32" cy="32" r="6" stroke="#FAFAFA" strokeWidth="0.9" opacity="0.45" />
+          <circle cx="32" cy="32" r="2.2" fill="#FAFAFA" />
+        </svg>
+        <h1 className="mt-5 text-[26px] font-light tracking-[0.24em] text-[#fafafa]">
+          AI 摄影导演
+        </h1>
 
         <span
           aria-hidden="true"
@@ -120,7 +136,7 @@ export default function LaunchScreen({ isStarting, errorMessage, onStart }) {
         />
 
         <p className="text-xs font-light tracking-[0.22em] text-white/60">
-          镜头语言 · 实时人像导演
+          镜头语言 · 实时人像构图指导
         </p>
 
         <button
@@ -187,7 +203,7 @@ export default function LaunchScreen({ isStarting, errorMessage, onStart }) {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="安装镜语到手机桌面"
+          aria-label="安装应用到手机桌面"
           className="fixed inset-0 z-40 flex items-end justify-center bg-black/80 p-4 backdrop-blur-md sm:items-center"
           onClick={() => setShowInstallGuide(false)}
         >
@@ -199,11 +215,11 @@ export default function LaunchScreen({ isStarting, errorMessage, onStart }) {
               <div className="flex items-center gap-2.5">
                 <img
                   src="/icons/icon-192.png"
-                  alt="镜语桌面图标"
+                  alt="桌面图标"
                   className="h-9 w-9 rounded-xl border border-white/15"
                 />
                 <div>
-                  <h2 className="text-sm font-medium text-white">安装「镜语」到手机桌面</h2>
+                  <h2 className="text-sm font-medium text-white">安装到手机桌面</h2>
                   <p className="text-[11px] font-light text-zinc-400">
                     安装后全屏启动，无浏览器地址栏遮挡
                   </p>
@@ -278,7 +294,7 @@ export default function LaunchScreen({ isStarting, errorMessage, onStart }) {
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <h2 className="text-sm font-medium tracking-wide text-white">
-                  版本日志 · 镜语
+                  版本更新日志
                 </h2>
                 <p className="mt-0.5 text-[11px] font-light text-zinc-400">
                   当前版本 {APP_VERSION}

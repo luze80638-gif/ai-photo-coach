@@ -7,24 +7,10 @@ import {
 } from '../constants/filters.js'
 
 /**
- * 镜语高清拍照管线（v2.0.0）
+ * 高清拍照管线
  * - 支持三档画质（超清原画 4K 优先 / 标准高清 1080p / 流畅省电 720p）与硬件 ImageCapture 优先出图
  * - 双输出：① 套用当前滤镜（+ 可选徕卡风底部参数水印）的高清成片；② 100% 无水印无滤镜的原始底片供拍后换滤镜
- * - 极简底部参数水印使用「镜语 · Jingyu」斜体 B 透明艺术字（/brand/jingyu-wordmark-dark.png）
  */
-
-let cachedBrandDarkPromise = null
-
-function loadBrandDarkWordmark() {
-  if (cachedBrandDarkPromise) return cachedBrandDarkPromise
-  cachedBrandDarkPromise = new Promise((resolve) => {
-    const img = new Image()
-    img.onload = () => resolve(img)
-    img.onerror = () => resolve(null)
-    img.src = '/brand/jingyu-wordmark-dark.png'
-  })
-  return cachedBrandDarkPromise
-}
 
 function loadBlobToImage(blob) {
   return new Promise((resolve, reject) => {
@@ -102,27 +88,19 @@ async function composeBottomWatermarkCanvas(photoCanvas, watermark = {}) {
   ctx.fillRect(0, h, w, barH)
 
   const padX = Math.round(w * 0.045)
-  const wordmarkImg = await loadBrandDarkWordmark()
 
-  let dividerX = padX + Math.round(barH * 1.45)
+  // 3. 左侧：极简光学排版标识
+  ctx.save()
+  ctx.fillStyle = '#18181b'
+  const markFontPx = Math.max(15, Math.round(barH * 0.22))
+  ctx.font = `600 ${markFontPx}px -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif`
+  ctx.textBaseline = 'middle'
+  const markText = 'AI PHOTO COACH'
+  const markWidth = ctx.measureText(markText).width
+  ctx.fillText(markText, padX, h + barH / 2)
+  ctx.restore()
 
-  // 3. 左侧：「镜语 · Jingyu」斜体 B 透明艺术字
-  if (wordmarkImg && wordmarkImg.naturalWidth > 0 && wordmarkImg.naturalHeight > 0) {
-    const targetH = Math.round(barH * 0.66)
-    const targetW = Math.round(
-      (targetH * wordmarkImg.naturalWidth) / wordmarkImg.naturalHeight,
-    )
-    const drawY = h + Math.round((barH - targetH) / 2)
-    ctx.drawImage(wordmarkImg, padX, drawY, targetW, targetH)
-    dividerX = padX + targetW + Math.round(w * 0.032)
-  } else {
-    ctx.save()
-    ctx.fillStyle = '#18181b'
-    ctx.font = `italic 600 ${Math.round(barH * 0.34)}px Georgia, "Songti SC", serif`
-    ctx.textBaseline = 'middle'
-    ctx.fillText('镜语 Jingyu', padX, h + barH / 2)
-    ctx.restore()
-  }
+  const dividerX = padX + Math.round(markWidth) + Math.round(w * 0.032)
 
   // 4. 极细竖向分割线
   ctx.save()
@@ -159,7 +137,7 @@ async function composeBottomWatermarkCanvas(photoCanvas, watermark = {}) {
 }
 
 /**
- * 供「拍后换滤镜」导出复用：在任意成片 DataURL 底部合成斜体「镜语」参数水印
+ * 供「拍后换滤镜」导出复用：在任意成片 DataURL 底部合成极简参数水印
  */
 export async function applyWatermarkToDataUrl(imageDataUrl, watermark = {}) {
   return new Promise((resolve, reject) => {
@@ -274,7 +252,7 @@ async function renderSourcePairToJpeg(
     applyFilterOverlaysToCanvas(ctx, outW, outH, filterDef, filterIntensity)
   }
 
-  // 3. 若开启极简底部参数水印，在成片底部合成「镜语 · Jingyu」白边水印
+  // 3. 若开启极简底部参数水印，在成片底部合成白边参数水印
   const finalCanvas = hasWatermark
     ? await composeBottomWatermarkCanvas(canvas, watermark)
     : canvas

@@ -1,14 +1,14 @@
 /**
- * 镜语相机偏好持久化配置（v2.0.0）
+ * 相机偏好持久化配置
  * - 画质 / 分辨率三档：超清原画（4K 优先）/ 标准高清（1080p）/ 流畅省电（720p）
  * - 极简底部参数水印开关（默认关闭）
  * - 前置屏幕柔光补光模式：关 / 拍照瞬闪 / 柔光边框常亮
  */
 
-const QUALITY_STORAGE_KEY = 'jingyu_camera_quality_v1'
-const WATERMARK_STORAGE_KEY = 'jingyu_photo_watermark_v1'
-const FRONT_FLASH_STORAGE_KEY = 'jingyu_front_flash_mode_v1'
-const SHUTTER_SOUND_STORAGE_KEY = 'jingyu_shutter_sound_v1'
+const QUALITY_STORAGE_KEY = 'apc_camera_quality_v1'
+const WATERMARK_STORAGE_KEY = 'apc_photo_watermark_v1'
+const FRONT_FLASH_STORAGE_KEY = 'apc_front_flash_mode_v1'
+const SHUTTER_SOUND_STORAGE_KEY = 'apc_shutter_sound_v1'
 
 export const CAMERA_QUALITY_MODES = [
   {

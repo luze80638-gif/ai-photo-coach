@@ -124,7 +124,7 @@ export async function onRequestPost(context) {
   const originCheck = verifySameOriginRequest(request, requestUrl)
   if (!originCheck.ok) {
     return jsonResponse(
-      { error: { message: '拒绝跨站或非法来源调用，请通过镜语网页正常使用。' } },
+      { error: { message: '拒绝跨站或非法来源调用，请通过官方网页正常使用。' } },
       403,
     )
   }

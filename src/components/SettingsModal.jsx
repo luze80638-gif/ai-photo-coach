@@ -118,7 +118,7 @@ export default function SettingsModal({
         <div className="mb-4 flex items-center justify-between">
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-base font-semibold text-white">镜语 · 相机与 AI 设置</h2>
+              <h2 className="text-base font-semibold text-white">相机与 AI 设置</h2>
               <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-zinc-300">
                 {APP_VERSION}
               </span>
@@ -173,10 +173,10 @@ export default function SettingsModal({
           <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-black/40 px-3.5 py-2.5">
             <div>
               <p className="text-xs font-medium text-zinc-200">
-                极简底部参数水印（镜语签名）
+                极简底部参数水印
               </p>
               <p className="text-[11px] text-zinc-400">
-                成片底部留白印上斜体「镜语」签名与焦段/滤镜/日期；原始底片无水印
+                成片底部留白印上光学标识与焦段/滤镜/日期；原始底片无水印
               </p>
             </div>
             <button

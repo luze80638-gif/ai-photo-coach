@@ -1470,7 +1470,7 @@ export default function CameraViewfinder({
         playShutterSound()
       }
 
-      const filename = `jingyu-${formatTimestampPart()}.jpg`
+      const filename = `ai-photo-${formatTimestampPart()}.jpg`
       const usedFilter = activeFilterRef.current
       const usedIntensity = filterIntensityRef.current
 
@@ -1486,7 +1486,7 @@ export default function CameraViewfinder({
         filterIntensity: usedIntensity,
       })
 
-      // 1. 高清拍照管线（支持 3 档画质 + 滤镜 + 可选镜语底部参数水印 + 无损原始底片）
+      // 1. 高清拍照管线（支持 3 档画质 + 滤镜 + 可选底部参数水印 + 无损原始底片）
       const photo = await captureHighResPhoto({
         video,
         stream,
@@ -2164,7 +2164,7 @@ export default function CameraViewfinder({
                 onClick={() => {
                   const next = saveWatermarkEnabled(!watermarkEnabled)
                   setWatermarkEnabled(next)
-                  showToast(next ? '已开启镜语底部参数水印' : '已关闭底部参数水印')
+                  showToast(next ? '已开启底部参数水印' : '已关闭底部参数水印')
                 }}
                 className={`rounded-xl py-2 font-light transition active:scale-95 ${
                   watermarkEnabled

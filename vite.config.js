@@ -79,7 +79,7 @@ function applyLegacyCssFallbacks(css) {
 
 function legacyBrowserCssCompatPlugin() {
   return {
-    name: 'jingyu-legacy-browser-css-compat',
+    name: 'apc-legacy-browser-css-compat',
     enforce: 'post',
     generateBundle(_options, bundle) {
       for (const file of Object.values(bundle)) {

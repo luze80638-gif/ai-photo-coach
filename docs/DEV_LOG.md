@@ -40,14 +40,14 @@
     - `imgly/background-removal-js`（纯浏览器端侧人像分割工程架构参考）
     - `slaycamera/composition-guides`、`leisure-cat/ai-photo-poses`、`jellydn/ai-photo-coach`（移动人像构图与摆姿引导 UI 参考）
 - **v1.9.1：6 款内置人像摆姿升级为轻颜风精绘单线白描 PNG**（`14cafec`）：彻底替换手写 SVG 贝塞尔轮廓，生成并精细抠出 6 张纯白抗锯齿透明底 `600×800` 高清白描 PNG 放入 `public/poses/`（单张 29–62 KB，配合 `public/_headers` 边缘缓存），重构 `poseTemplates.js`、`PoseTemplateOverlay.jsx` 与 `PosePickerBar.jsx` 支持模块化一键替换与扩充。
-- **v2.0.0：「镜语 · Jingyu」正式定名 & 相机基础完全体**（`9063f58`）：
-  - 品牌升级：正式定名「镜语 · Jingyu」，导出定制斜体行楷签名透明底白字/深色水印双版 PNG 放入 `public/brand/`，全面更新 `index.html`、`manifest.webmanifest`、`LaunchScreen.jsx` 与 `comparisonCollage.js`。
+- **v2.0.0：相机基础完全体**（`9063f58`）：
+  - 视觉升级：统一更新 `index.html`、`manifest.webmanifest`、`LaunchScreen.jsx` 与 `comparisonCollage.js`。
   - 画质三档调节：新增 `cameraPreferences.js`，支持 `超清原画（4K 优先）/ 标准高清（1080p）/ 流畅省电（720p）` 动态切流与导出质量联动，拍照提示显示真实输出像素。
   - 智能补光：新增 `useCameraTorch.js` 支持安卓/鸿蒙后置硬件 LED 补光灯；前置自拍全端支持「关 / 拍照瞬闪补光 / 暖白柔光边框常亮」。
-  - 极简底部参数水印：在 `photoCapture.js` 支持可选白边底部参数水印（印上「镜语」斜体签名、焦段、滤镜名、日期与分辨率），同时保持无损原始底片干净无水印。
+  - 极简底部参数水印：在 `photoCapture.js` 支持可选白边底部参数水印（印上光学标识、焦段、滤镜名、日期与分辨率），同时保持无损原始底片干净无水印。
   - 长按 `AE/AF 锁定`：在 `useCameraFocus.js` 与 `CameraViewfinder.jsx` 实现长按 0.55s 锁定对焦与曝光、顶部黄色徽章提示及轻点解锁。
 - **v2.1.0：哈苏极简纯黑白 UI 视觉重构（方案 3）**（`14560e7`）：全面采用纯粹单色极简美学（`#050507` + `#ffffff` + 极细玻璃边），重构 `LaunchScreen.jsx` 为大留白摄影展海报风格；大幅简化 `CameraViewfinder.jsx` 顶栏为单行呼吸布局并将二级工具收敛进右上角 `⋯` 折叠毛玻璃抽屉；在 `ZoomControl.jsx` 两侧对称挂载极简「姿势 / 滤镜」触点；同步统一 `FilterPickerBar.jsx`、`FilterStudioSheet.jsx`、`PosePickerBar.jsx`、`SettingsModal.jsx` 与 `ComparisonModal.jsx` 为纯净单色视觉语言。
-- **v2.1.1：「镜语」细节封口（PWA 桌面图标 + 拍后水印导出 + 快门音效与蓝牙自拍杆遥控）**（`79b4ee4`）：生成 `public/icons/` 纯黑底斜体「镜语」专属桌面图标并接入 `manifest.webmanifest` 与 `index.html`；在 `photoCapture.js` 导出 `applyWatermarkToDataUrl` 使 `ComparisonModal.jsx` 拍后换滤镜也支持带水印导出；在 `speech.js` 合成轻脆机械快门声 `playShutterSound()` 并在设置中支持一键开关；在 `CameraViewfinder.jsx` 接入蓝牙自拍杆/键盘遥控拍照。
+- **v2.1.1：细节封口（PWA 桌面图标 + 拍后水印导出 + 快门音效与蓝牙自拍杆遥控）**（`79b4ee4`）：生成 `public/icons/` 纯黑底 PWA 专属桌面图标并接入 `manifest.webmanifest` 与 `index.html`；在 `photoCapture.js` 导出 `applyWatermarkToDataUrl` 使 `ComparisonModal.jsx` 拍后换滤镜也支持带水印导出；在 `speech.js` 合成轻脆机械快门声 `playShutterSound()` 并在设置中支持一键开关；在 `CameraViewfinder.jsx` 接入蓝牙自拍杆/键盘遥控拍照。
 
 ## 2026-12-31：桌面安装引导完善
 - **v2.1.2：新增「安装到手机桌面」指引弹窗与公告教程**（`76f5502`）：在 `changelog.js` 公告中写入 iPhone Safari 与安卓/华为/vivo 2 步桌面安装方法；在 `LaunchScreen.jsx` 底部新增极简「安装到桌面」入口（已从主屏幕独立启动时自动隐藏；安卓 Chrome/Edge 捕获 `beforeinstallprompt` 支持一键原生安装）；在 `ROADMAP_AND_RULES.md` 固化第 6 条「面向普通用户的零门槛引导原则」。
@@ -56,4 +56,5 @@
 
 ## 2027-01-02：PWA 桌面图标启动速度专项优化
 - **v2.2.1：桌面图标极速秒开优化（PWA App-Shell 缓存 + 首屏拆包 + 0ms 开屏占位）**（`a14fa64`）：新增 `public/sw.js` 并在 `src/main.jsx` 生产环境 `load` 后注册轻量 Service Worker（导航走本地秒出 + 后台静默刷新，`/assets/*` 走 Cache-First，绝不拦截 `/api/*` 与 26MB+ `/mediapipe/*`）；在 `src/App.jsx` 将 `CameraViewfinder` 改为 `React.lazy` 懒加载并在首屏空闲时静默预热，显著缩减首屏 JS 体积；在 `index.html` 加入 `0ms` 内联暗夜开屏骨架与品牌艺术字 `<link rel="preload">`，并补齐 `public/_headers` 的 `/assets/*` 永久强缓存与 `/sw.js` `no-cache` 头。
-- **v2.2.2：公测防盗刷安全加固 & 429 友好排队提示**（本次迭代）：升级 `functions/api/glm.js` 增加同源 `Origin/Referer` 校验（移除通配符 CORS 防外站与脚本盗刷）、`512 KB` 请求体积上限、免费通道 `max_tokens <= 400` / `stream: false` / 消息条数锁定与轻量单 IP 频控；将上游及本地 `429` 统一转为友好中文排队提示并同步优化 `src/utils/glmClient.js` 文案；同步升级 `public/sw.js` 缓存版本至 `v2.2.2`。
+- **v2.2.2：公测防盗刷安全加固 & 429 友好排队提示**（`f3a144e`）：升级 `functions/api/glm.js` 增加同源 `Origin/Referer` 校验（移除通配符 CORS 防外站与脚本盗刷）、`512 KB` 请求体积上限、免费通道 `max_tokens <= 400` / `stream: false` / 消息条数锁定与轻量单 IP 频控；将上游及本地 `429` 统一转为友好中文排队提示并同步优化 `src/utils/glmClient.js` 文案；同步升级 `public/sw.js` 缓存版本至 `v2.2.2`。
+- **v2.2.3：极简光学图形视觉焕新 & GNU GPLv3 开源协议上线**（本次迭代）：启动页与 PWA 桌面图标统一升级为纯黑底极简光学取景框纯图形徽标，水印与对比图切换为极简光学纯文字排版，并新增根目录 `LICENSE`（GNU GPLv3）开源许可证。

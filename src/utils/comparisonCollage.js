@@ -179,7 +179,7 @@ export async function generateComparisonCollage({
   ctx.fillStyle = '#ffffff'
   ctx.font = '600 30px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif'
   ctx.textBaseline = 'middle'
-  ctx.fillText('镜语 · 拍前 / 拍后对比', outerPad, headerH / 2 + 2)
+  ctx.fillText('AI 摄影导演 · 拍前 / 拍后对比', outerPad, headerH / 2 + 2)
 
   // 若前后均有评分且分数提升，右上角展示提分徽章
   if (beforeScore != null && afterScore != null) {
@@ -246,7 +246,7 @@ export async function generateComparisonCollage({
   ctx.font = '400 20px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif'
   ctx.textBaseline = 'middle'
   ctx.fillText(
-    '镜语 JINGYU · AI 实时人像摄影导演 · 拍前构图与光影指挥',
+    'AI PHOTO COACH · AI 实时人像摄影导演 · 拍前构图与光影指挥',
     outerPad,
     headerH + panelH + footerH / 2,
   )

@@ -1,16 +1,15 @@
 /**
- * 镜语 · Jingyu 轻量级 PWA App-Shell Service Worker（v2.2.1）
+ * AI 实时人像摄影导演 · 轻量级 PWA App-Shell Service Worker（v2.2.3）
  * 目标：从手机桌面图标点击启动时直接命中本地缓存（0.1~0.3s 秒开），
  * 同时后台静默检查更新，绝不拦截 /api/*，绝不预缓存大体积 MediaPipe WASM。
  */
 
-const CACHE_NAME = 'jingyu-shell-v2.2.2'
+const CACHE_NAME = 'apc-shell-v2.2.3'
 
 const PRECACHE_URLS = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
-  '/brand/jingyu-wordmark-light.png',
   '/icons/icon-192.png',
   '/icons/apple-touch-icon.png',
 ]
@@ -37,7 +36,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key.startsWith('jingyu-shell-') && key !== CACHE_NAME)
+            .filter((key) => key !== CACHE_NAME)
             .map((key) => caches.delete(key)),
         ),
       )
@@ -48,7 +47,6 @@ self.addEventListener('activate', (event) => {
 function isStaticCacheablePath(pathname) {
   return (
     pathname.startsWith('/assets/') ||
-    pathname.startsWith('/brand/') ||
     pathname.startsWith('/icons/') ||
     pathname.startsWith('/poses/') ||
     pathname === '/manifest.webmanifest'
@@ -117,7 +115,7 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // 3. 品牌字、图标、摆姿 PNG 与 manifest：Stale-While-Revalidate
+  // 3. 图标、摆姿 PNG 与 manifest：Stale-While-Revalidate
   if (isStaticCacheablePath(url.pathname)) {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {

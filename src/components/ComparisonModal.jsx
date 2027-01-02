@@ -328,7 +328,7 @@ export default function ComparisonModal({
                   className="flex-1 rounded-full bg-white py-2.5 text-xs font-semibold text-zinc-950 active:scale-95 disabled:opacity-50"
                 >
                   {isExporting
-                    ? '正在合成镜语水印...'
+                    ? '正在合成参数水印...'
                     : `下载成片（${selectedFilter?.name || '原图'}）`}
                 </button>
               </div>

@@ -3,7 +3,7 @@
 > 本文档为跨会话开发记忆库的一部分。新对话开始时，先阅读 `docs/` 下三个文档即可快速恢复全部工程上下文。
 
 ## 1. 项目简介
-**镜语 · Jingyu（AI 实时人像摄影导演 · Web / PWA 跨端版）**
+**AI 实时人像摄影导演（AI Photo Coach · Web / PWA 跨端版）**
 运行在手机浏览器中的“实时 AI 摄影导演”：在人像取景阶段结合手机陀螺仪传感器、端侧 MediaPipe 视觉预检与云端视觉大模型，实时评估人物构图、姿态与面部光影，通过极简 HUD、精绘人像摆姿引导与中文语音外放同步指导调整机位与姿态。
 
 ## 2. 技术栈与线上部署
@@ -20,10 +20,10 @@
 - `functions/api/glm.js`：云端同源代理函数（保护 API Key + 同源防盗刷校验 + 512 KB 体积限制 + 免费 Flash 模型白名单/参数锁 + 轻量单 IP 频控与 429 友好提示）
 - `public/sw.js`：轻量原生 PWA App-Shell Service Worker（导航本地秒出 + 后台静默拉新、`/assets/*` Cache-First，严禁拦截 `/api/*` 与 `/mediapipe/*`）
 - `public/mediapipe/`：自托管 MediaPipe WASM 运行时与 `pose_landmarker_lite.task`（配合 `public/_headers` 强缓存，国内免 Google CDN）
-- `public/brand/`：「镜语 · Jingyu」定制斜体行楷透明底品牌艺术字（深底白字 `jingyu-wordmark-light.png` + 白边水印深色 `jingyu-wordmark-dark.png`）
-- `public/icons/`：纯黑丝绒底斜体「镜语」PWA 专属桌面图标与 Favicon（`icon-192.png` / `icon-512.png` / `apple-touch-icon.png`）
+- `public/icons/`：纯黑丝绒底极简光学取景框纯图形 PWA 桌面图标与 Favicon（`icon-192.png` / `icon-512.png` / `apple-touch-icon.png`）
+- `LICENSE`：GNU GPLv3 开源许可证
 - `public/poses/`：6 款精绘轻颜风极简时尚白描透明底高清 PNG（单张 29–62 KB，模块化可随时替换扩充）
-- `src/constants/changelog.js`：统一版本号（当前 `v2.2.2`）、启动页更新公告及开源/学术参考致谢记录
+- `src/constants/changelog.js`：统一版本号（当前 `v2.2.3`）、启动页更新公告及开源/学术参考致谢记录
 - `src/constants/sceneModes.js`：5 档拍摄场景模式配置（日常人像/全身显高/逆光氛围/夜景人像/多人合照）与端云协同规则联动
 - `src/constants/cameraPreferences.js`：三档画质/分辨率预设（4K/1080p/720p）、极简底部参数水印与前置屏幕补光偏好持久化
 - `src/constants/filters.js`：内置 7 款人像滤镜 + 自定义调色配方 `localStorage` 持久化 + 统一预览/Canvas/拍后重渲染引擎

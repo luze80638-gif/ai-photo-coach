@@ -1,9 +1,9 @@
 /**
- * 镜语 5 档拍摄场景模式配置（v2.2.0 · 第二阶段收官）
+ * 5 档拍摄场景模式配置（v2.2.0）
  * 每个场景联动：云端 GLM 导演评判重点 + 端侧光影/骨骼预警策略
  */
 
-const SCENE_STORAGE_KEY = 'jingyu_scene_mode_v1'
+const SCENE_STORAGE_KEY = 'apc_scene_mode_v1'
 
 export const SCENE_MODES = [
   {

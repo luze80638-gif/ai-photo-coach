@@ -1,6 +1,6 @@
 {
-  "name": "镜语 · AI 实时人像摄影导演",
-  "short_name": "镜语",
+  "name": "AI 实时人像摄影导演",
+  "short_name": "AI摄影导演",
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait",

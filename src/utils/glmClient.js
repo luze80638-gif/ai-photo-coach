@@ -308,7 +308,10 @@ export async function analyzePortraitFrame({
         throw new Error(apiMsg || `API Key 无效或无权限（${response.status}），请检查设置`)
       }
       if (response.status === 429) {
-        throw new Error('请求过于频繁，请稍等几秒再试')
+        throw new Error(
+          apiMsg ||
+            '当前体验人数较多，免费 AI 通道排队中，请稍等 3 秒再试（或在设置中填入个人免费智谱 Key）',
+        )
       }
       throw new Error(apiMsg || `模型请求失败（HTTP ${response.status}）`)
     }

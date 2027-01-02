@@ -2,10 +2,19 @@
  * 应用版本号与更新公告配置（每次 Git 迭代同步更新）
  */
 
-export const APP_VERSION = 'v2.2.1'
+export const APP_VERSION = 'v2.2.2'
 export const LAST_SEEN_VERSION_KEY = 'ai_photo_coach_last_seen_version_v1'
 
 export const CHANGELOG = [
+  {
+    version: 'v2.2.2',
+    date: '2027-01-02',
+    title: '公测防盗刷安全加固 & 免费通道排队友好提示',
+    highlights: [
+      '云端边缘代理新增同源 Origin/Referer 防盗刷校验、512 KB 请求体积上限与免费通道参数锁定（保留免费 Flash 模型白名单，确保公测期间零意外扣费且防外站脚本盗刷）',
+      '新增轻量单 IP 频控与 429 温柔排队提示：公测体验人多触发免费并发排队时，明确提示稍等 3 秒或可填入个人免费智谱 Key 独享通道',
+    ],
+  },
   {
     version: 'v2.2.1',
     date: '2027-01-02',

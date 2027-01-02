@@ -4,7 +4,7 @@
  * 同时后台静默检查更新，绝不拦截 /api/*，绝不预缓存大体积 MediaPipe WASM。
  */
 
-const CACHE_NAME = 'jingyu-shell-v2.2.1'
+const CACHE_NAME = 'jingyu-shell-v2.2.2'
 
 const PRECACHE_URLS = [
   '/',

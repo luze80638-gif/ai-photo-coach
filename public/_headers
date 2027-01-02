@@ -1,3 +1,6 @@
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
 /mediapipe/*
   Cache-Control: public, max-age=31536000, immutable
 
@@ -6,7 +9,16 @@
   Cache-Control: public, max-age=31536000, immutable
 
 /poses/*
-  Cache-Control: public, max-age=86400
+  Cache-Control: public, max-age=604800
 
 /brand/*
-  Cache-Control: public, max-age=86400
+  Cache-Control: public, max-age=604800
+
+/icons/*
+  Cache-Control: public, max-age=604800
+
+/manifest.webmanifest
+  Cache-Control: public, max-age=3600
+
+/sw.js
+  Cache-Control: no-cache, no-store, must-revalidate

@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import LaunchScreen from './components/LaunchScreen.jsx'
-import CameraViewfinder from './components/CameraViewfinder.jsx'
 import PortraitLockOverlay from './components/PortraitLockOverlay.jsx'
 import InAppBrowserGuard from './components/InAppBrowserGuard.jsx'
+
+const loadCameraViewfinder = () => import('./components/CameraViewfinder.jsx')
+const CameraViewfinder = lazy(loadCameraViewfinder)
 import {
   listAvailableCameras,
   reacquireCameraStream,
@@ -37,6 +39,27 @@ export default function App() {
   activeDeviceIdRef.current = activeDeviceId
   facingModeRef.current = facingMode
   qualityModeRef.current = qualityMode
+
+  // 首屏启动页渲染完成后，利用空闲时间静默预加载取景器代码块，兼顾秒开启动页与零等待进入拍摄
+  useEffect(() => {
+    let idleId = null
+    let timerId = null
+    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+      idleId = window.requestIdleCallback(() => {
+        loadCameraViewfinder().catch(() => {})
+      }, { timeout: 1500 })
+    } else {
+      timerId = setTimeout(() => {
+        loadCameraViewfinder().catch(() => {})
+      }, 500)
+    }
+    return () => {
+      if (idleId !== null && typeof window !== 'undefined' && 'cancelIdleCallback' in window) {
+        window.cancelIdleCallback(idleId)
+      }
+      if (timerId !== null) clearTimeout(timerId)
+    }
+  }, [])
 
   useEffect(() => {
     if (!stream) return
@@ -229,21 +252,23 @@ export default function App() {
           onStart={handleStart}
         />
       ) : (
-        <CameraViewfinder
-          stream={stream}
-          gyroPermission={gyroPermission}
-          facingMode={facingMode}
-          qualityMode={qualityMode}
-          cameras={cameras}
-          activeDeviceId={activeDeviceId}
-          isSwitchingCamera={isSwitchingCamera}
-          onSwitchCamera={handleSwitchCamera}
-          onSwitchToDeviceId={handleSwitchToDeviceId}
-          onToggleFrontBackCamera={handleToggleFrontBackCamera}
-          onResumeCamera={handleResumeCamera}
-          onFallbackCamera={handleFallbackCompatibleCamera}
-          onChangeQualityMode={handleChangeQualityMode}
-        />
+        <Suspense fallback={<div className="fixed inset-0 bg-[#050507]" />}>
+          <CameraViewfinder
+            stream={stream}
+            gyroPermission={gyroPermission}
+            facingMode={facingMode}
+            qualityMode={qualityMode}
+            cameras={cameras}
+            activeDeviceId={activeDeviceId}
+            isSwitchingCamera={isSwitchingCamera}
+            onSwitchCamera={handleSwitchCamera}
+            onSwitchToDeviceId={handleSwitchToDeviceId}
+            onToggleFrontBackCamera={handleToggleFrontBackCamera}
+            onResumeCamera={handleResumeCamera}
+            onFallbackCamera={handleFallbackCompatibleCamera}
+            onChangeQualityMode={handleChangeQualityMode}
+          />
+        </Suspense>
       )}
       <PortraitLockOverlay />
       <InAppBrowserGuard />

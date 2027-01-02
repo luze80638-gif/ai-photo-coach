@@ -2,10 +2,20 @@
  * 应用版本号与更新公告配置（每次 Git 迭代同步更新）
  */
 
-export const APP_VERSION = 'v2.2.0'
+export const APP_VERSION = 'v2.2.1'
 export const LAST_SEEN_VERSION_KEY = 'ai_photo_coach_last_seen_version_v1'
 
 export const CHANGELOG = [
+  {
+    version: 'v2.2.1',
+    date: '2027-01-02',
+    title: '桌面图标极速秒开优化（PWA 本地缓存 & 首屏拆包）',
+    highlights: [
+      '新增轻量原生 Service Worker 本地缓存应用外壳（HTML / 核心 JS / CSS / 品牌字与图标）：首次更新打开缓存落盘后，再次从手机桌面点「镜语」图标直接从本地毫秒级启动，同时后台静默检查新版本',
+      '首屏代码拆包瘦身：将取景器与滤镜/姿势工具改为懒加载并利用空闲时间后台静默预热，大幅缩减桌面打开启动页时的解析耗时',
+      '新增 0ms 内联暗夜微光开屏占位与品牌艺术字预加载，并补齐 `/assets/*` 边缘永久强缓存策略，彻底告别点击图标后长时间黑屏转圈',
+    ],
+  },
   {
     version: 'v2.2.0',
     date: '2026-12-31',

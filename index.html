@@ -14,6 +14,12 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <link
+      rel="preload"
+      as="image"
+      href="/brand/jingyu-wordmark-light.png"
+      fetchpriority="high"
+    />
     <title>镜语 · AI 实时人像摄影导演</title>
     <style>
       html,
@@ -25,11 +31,46 @@
         height: 100%;
         background-color: #050507;
         color: #fafafa;
+        font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', sans-serif;
+      }
+      .jy-boot {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.06) 0%, rgba(5, 5, 7, 0) 60%), #050507;
+      }
+      .jy-boot-logo {
+        height: 112px;
+        width: auto;
+        object-fit: contain;
+        filter: drop-shadow(0 6px 28px rgba(255, 255, 255, 0.16));
+      }
+      .jy-boot-line {
+        width: 40px;
+        height: 1px;
+        margin: 20px 0;
+        background: rgba(255, 255, 255, 0.25);
+      }
+      .jy-boot-sub {
+        margin: 0;
+        font-size: 12px;
+        font-weight: 300;
+        letter-spacing: 0.22em;
+        color: rgba(255, 255, 255, 0.6);
       }
     </style>
   </head>
   <body class="bg-black text-white antialiased">
-    <div id="root"></div>
+    <div id="root">
+      <div class="jy-boot" aria-hidden="true">
+        <img class="jy-boot-logo" src="/brand/jingyu-wordmark-light.png" alt="" />
+        <span class="jy-boot-line"></span>
+        <p class="jy-boot-sub">镜头语言 · 实时人像导演</p>
+      </div>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
